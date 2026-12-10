@@ -1,7 +1,7 @@
 # Plan: run Jo's jo-wolff-plugins, hooks and MCP servers in Codex
 
 Shared task #1 in the Band room. Branch `codex-parity-strategy`, cut from `origin/main` at `2b9522d`.
-Author: Plan Author. Status: v3 — applies the R1 ruling (v2) and the Plan Reviewer's R2–R5 (v3). Lines changed in v3 are marked (v3, Rn).
+Author: Plan Author. Status: v4. v2 applied the R1 ruling, v3 the Plan Reviewer's R2–R5, and v4 adds R6 and the manager's D11 ruling. Changed lines are marked (vN, Rn).
 
 All Codex behaviour below is for **codex-cli 0.159.3**, the version installed on this machine (`codex --version`). The source receipts refer to `openai/codex` at tag `rust-v0.159.3`, sparse-cloned to `/tmp/codexsrc/codex` during research (commit `01fc69f4`); paths below are relative to `codex-rs/` in that clone. The published docs describe 0.175 and differ in places. Where they differ, this plan follows the source.
 
@@ -162,7 +162,27 @@ Each item is a place where Codex parity would be partial. Accepting any of them 
 | D13 (v3, R4) | **Which source U10 installs from.** | recommended | Install from the GitHub marketplace only after Jo has merged the tested commit to `main` (merging is Jo's, always), pinned to that commit, and U10 verifies installed files against it. The alternative is a local marketplace pointing at a clean checkout of the tested commit, which needs no merge but stops receiving releases until it is re-pointed. If Jo wants Codex before merging, the local source is the fallback. |
 | D12 | **Settings hooks get a disposition each** (SH1–SH22 in **Settings hooks**). Proposed exclusions are recommendations to Jo and stay open. | directed (manager's ruling on R1) | — |
 | D10 | **The shared Codex-compat code is a module in `plugins/plugin-kit/lib/`, copied into each plugin that needs it.** | settled (repo convention) | plugin-kit "holds the shared libraries … the other plugins copy" (`.claude-plugin/marketplace.json`, plugin-kit entry). `hook-runner.mjs` is already distributed this way. |
-| D11 | **How the U1 probe gets a Codex session without touching Jo's `~/.codex`.** | **unresolved, manager's call** | A live hook needs an authenticated Codex turn. Installing a plugin and trusting its hooks writes to config. Options: Jo runs a handed-over probe script; or an isolated `CODEX_HOME` given a copy of Jo's auth, which is a credential copy needing approval. Recommended: a handed-over script Jo runs, matching how Jo already runs Band scripts. Blocks U1. |
+| D11 | **How the U1 probe gets an authenticated Codex session.** (v4, manager's ruling: this concerns Jo's credentials and Jo's `~/.codex`, so it is Jo's decision. It does not block agreeing the plan, because nothing is captured in this run.) | **unresolved, Jo's call** | Options, what each touches, and how "`~/.codex` unchanged" is proven, are in **D11 options** below. Recommended: option B. Blocks U1. |
+
+## D11 options (v4)
+
+**What is not possible under any option.** `~/.codex` cannot be held byte-identical as a whole while the probe runs. Codex writes session state into its home during every session: `~/.codex/logs_2.sqlite` had rows up to 2026-12-09 16:15:35 when I read it this session, and `sessions`, `state_5.sqlite`, `thread_history_1.sqlite` and `history.jsonl` live there too. Jo's own Codex sessions also write there concurrently.
+
+So the plan no longer claims whole-tree byte identity. What can be proven is narrower:
+- **(a)** the probe never ran with `CODEX_HOME` set to `~/.codex`
+- **(b)** the configuration files a plugin install or hook trust would change are unchanged
+
+Those files are `config.toml`, `hooks.json`, `plugins/`, `agents/` and `skills/`. **Unchanged** means each has the same sha256 before and after, and a recursive listing of each directory with sizes and hashes is identical.
+
+| Option | What it touches | Credentials | How "`~/.codex` unchanged" is proven |
+|---|---|---|---|
+| **A. Isolated `CODEX_HOME`, given a copy of `~/.codex/auth.json`** | A new temporary directory only. | **Copies Jo's credential** to a second location. If Codex refreshes tokens there and the provider rotates the refresh token, Jo's original `~/.codex/auth.json` may stop working and need a fresh `codex login`. Whether rotation happens is **unverified**. | (a) and (b). (b) holds unless rotation forces a re-login, which rewrites `~/.codex/auth.json`, so this option cannot guarantee `auth.json` is unchanged. The temporary home, including the copy, is moved to the Trash when the probe ends. |
+| **B. Isolated `CODEX_HOME`, with a fresh `codex login` inside it** *(recommended)* | A new temporary directory only. | No copy. Jo completes one interactive login into the temporary home. Whether a second login affects the existing session's tokens is **unverified**. | (a) and (b), including `auth.json`'s sha256. The temporary home is moved to the Trash afterwards, and the login can be revoked from the account if Jo wants. |
+| **C. Jo's real `~/.codex`, probe script run by Jo** | `config.toml` (marketplace, plugin entries, hook trust hashes), `plugins/cache`, plus session state. | None copied. | **Cannot be guaranteed.** The script can back up and restore `config.toml` and `hooks.json` and diff them after restore, but the plugin cache, trust state and session rows are written into Jo's live home, and restoring them races Jo's own sessions. |
+
+**Recommendation: B.** It is the only option that copies no credential and needs no writes to `~/.codex`. Its cost is one interactive login by Jo.
+
+**Also unverified for A and B:** whether the shared local app-server daemon (`codex --help`: "agents  Browse all agent sessions on the shared local app-server daemon") is per-`CODEX_HOME`. If it is not, an isolated session may still register with Jo's daemon. The probe confirms this first, by checking that the probe's thread id appears nowhere in `~/.codex/state_5.sqlite`, and aborts if it does.
 
 ## Units
 
@@ -189,7 +209,7 @@ Blocked by D11. Measurement only; no product code.
     - Whether any field ties an MCP call to the hook payloads' `session_id`/`turn_id`.
     - What Codex's UserPromptSubmit carries that distinguishes a human-typed prompt from an injected one.
   - **(v3, D7) Docs-only claims:** each docs-only claim listed in Unverified gets a pass/fail capture: `Bash` matching, `apply_patch` matching `Edit`/`Write`, `spawn_agent` matching `Agent`, Stop `decision:"block"` continuing the turn, the `.codex-plugin` `hooks` override, and `/skills` and `/agents` listing plugin skills and installed roles.
-- **Must stay true:** Jo's `~/.codex` is byte-identical before and after, unless D11 rules otherwise. Repeated runs give the same captures apart from ids and timestamps.
+- **Must stay true (v4):** what "`~/.codex` unchanged" means here is exactly the proof listed for the option Jo picks in **D11 options**. For option C it is not guaranteed, and the plan does not claim it. Repeated runs give the same captures apart from ids and timestamps.
 
 **Plan-repair gate (v3, R3).** U3–U7 rest on what U1 finds. If U1 shows any of the following, the implementer stops after U1 and reports to the manager, who decides whether to open the plan repair cycle. No unit after U2 starts on an assumption U1 contradicted.
 
@@ -365,9 +385,11 @@ These are SH3 and SH13. Blocked by U1, because the payload fields come from the 
 
   If Jo rejects any proposed exclusion, that hook gets its own unit after that answer, not here.
 - **Proof:**
-  - After Jo trusts the entries, a Codex session that runs `gh pr create --help` produces no notification, which matches pr-notify's own "Help … invocations create nothing" rule.
+  - (v4, R6) **Positive:** a Codex PostToolUse payload in the U1 shape, whose shell output carries a `gh pr create` result with a PR URL, makes the ported hook append one record naming that URL to `~/.claude/state/pr-notify/pr-log.jsonl` and post one notification. The log line is the observable; pr-notify writes it at `~/.claude/orchestrator/hooks/pr-notify.mjs:168`.
+  - **Negative:** after Jo trusts the entry, a Codex session running `gh pr create --help` appends no record, matching pr-notify's own "Help … invocations create nothing" rule. The positive check is what distinguishes a working hook from a disabled one.
+  - **Known false positive, a pre-existing pr-notify defect, not caused by this plan.** On 2026-12-09 pr-notify logged "A pull request was just opened" after a plain `grep` whose pattern contained the text `gh pr create`. No PR was opened. Porting pr-notify carries this false positive into Codex. It is worth knowing about, not fixing in this ticket.
   - A fixture `gh pr create` output fed to the ported hook on the U1 PostToolUse shape produces one notification.
-  - moshi receives a SessionEnd event when a Codex session ends.
+  - (v4, R6) **moshi:** first, check whether `moshi-hook install` (moshi's own installer; `moshi-hook --help` says it "writes agent hook configs") registers SessionEnd for Codex. If its installer deliberately omits it, SH13 becomes "does not apply" and is not hand-added. If it is ported, the proof is moshi's intended effect: ending a Codex session shows that session ending in the Moshi client, and the session is no longer listed as live, as it does for a Claude Code session today. `moshi-hook logs` showing receipt alone does not pass.
 - **Must stay true:**
   - The existing `~/.codex/hooks.json` entries are unchanged.
   - The script adds each entry once, however often it runs.
