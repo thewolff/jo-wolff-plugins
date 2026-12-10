@@ -1,7 +1,7 @@
 # Plan: run Jo's jo-wolff-plugins, hooks and MCP servers in Codex
 
 Shared task #1 in the Band room. Branch `codex-parity-strategy`, cut from `origin/main` at `2b9522d`.
-Author: Plan Author. Status: v4. v2 applied the R1 ruling, v3 the Plan Reviewer's R2–R5, and v4 adds R6 and the manager's D11 ruling. Changed lines are marked (vN, Rn).
+Author: Plan Author. Status: v5. v2 applied the R1 ruling, v3 the Plan Reviewer's R2–R5, v4 R6 and the D11 ruling, and v5 corrects R2 (paired-coding routed writes) and R7 (orchestrator hook guards). Changed lines are marked (vN, Rn).
 
 All Codex behaviour below is for **codex-cli 0.159.3**, the version installed on this machine (`codex --version`). The source receipts refer to `openai/codex` at tag `rust-v0.159.3`, sparse-cloned to `/tmp/codexsrc/codex` during research (commit `01fc69f4`); paths below are relative to `codex-rs/` in that clone. The published docs describe 0.175 and differ in places. Where they differ, this plan follows the source.
 
@@ -84,13 +84,20 @@ DW1–DW3 are proposed and have not been confirmed by the manager. D3 and D9 exp
   - **moshi-hook (9 entries).** Codex already runs `moshi-hook codex-hook` on PermissionRequest, SessionStart, Stop and UserPromptSubmit (`~/.codex/hooks.json`).
   - **herdr-agent-state.sh (1 entry).** Codex already runs a herdr script on SessionStart. `~/.codex/hooks.json` registers two of them, `~/.codex/hooks/herdr-agent-state.sh` and `~/.codex/herdr-agent-state.sh`, so herdr may fire twice per Codex session. That is a pre-existing Codex config issue, not caused by this plan; it is recorded here so it is not lost.
   - **Lintel orchestrator hooks (12 entries) under `~/.claude/orchestrator/hooks/`.**
-    - **11 of the 12 reference a session gate,** going by a grep for `session-gate|SESSION GATE|LINTEL` (counts 2–14 per file). Four headers say outright that the hook does nothing outside the orchestrator's own session:
-      - `intake-capture.mjs`: "SESSION GATE … Fails closed"
-      - `staging-guard.mjs`: "SESSION GATE, first thing after parsing. Fails closed."
-      - `evals-touch-post.mjs`: "SESSION GATE, fails closed"
-      - `phantom-claim-stop.mjs`: "If this turn is not ours, it is not ours to judge."
-
-      For the other seven, the gate's exact semantics were not read.
+    - **(v5, R7) The actual guards, read in each file.** The v2–v4 claim that 11 of 12 were session-gated rested on a grep for `session-gate|SESSION GATE|LINTEL`. That match is not a receipt; `LINTEL` matches environment-variable names. It is withdrawn. Each hook's guard:
+      - **Session-id gate (8 hooks).** Each acts only when the payload's `session_id` equals the marker `~/.claude/orchestrator/state/.session-id`. That marker holds a Claude Code session id, so a Codex session id never matches it, and as written the hook does nothing in Codex.
+        - Through `inOrchestratorSession` (`~/.claude/orchestrator/hooks/session-gate.mjs:37-45`):
+          - `staging-guard.mjs:93`
+          - `ledger-write-guard.mjs:228`
+          - `savepoint-guard.mjs:88`
+          - `publish-stop.mjs:84`
+          - `phantom-claim-stop.mjs:98`
+          - `intake-capture.mjs:32`
+        - The same comparison written inline:
+          - `evals-touch-post.mjs:77-81`
+          - `savepoint-restore.sh:30`
+      - **Path gate only, no session gate.** `judgement-fit-posttool.sh:31-32` acts in **any** session whose write targets `~/.claude/orchestrator/state/JUDGEMENT.md`. It reads the path from `tool_input.file_path` or `tool_input.path` (lines 22-28). A Codex `apply_patch` carries neither, so ported as it is, it would never fire.
+      - **Working-directory gate only, no session gate.** `brief-clause-guard.mjs:259-261` acts on any dispatch made from a working directory under `~/.claude` (`BRIEF_CLAUSE_ROOT`). It reads Claude's dispatch fields, `tool_input.subagent_type`/`description` (line 275).
     - **`pr-notify.mjs` has no gate reference (grep count 0),** so it fires in every session.
     - **The registered `savepoint-restore.sh` has a header that says "JSON-RETURN CANDIDATE, NOT REGISTERED ANYWHERE"** (`~/.claude/orchestrator/hooks/savepoint-restore.sh:2`), yet `settings.json` registers that path. That is a discrepancy in Jo's setup, outside this repository.
 
@@ -106,27 +113,32 @@ Each `~/.claude/settings.json` hook entry gets one disposition (D12):
 | SH1 | Notification / permission_prompt | moshi-hook | **does not apply.** Codex has no Notification event (F5's 12-event list). Codex's PermissionRequest moshi entry covers the same prompt. |
 | SH2 | PermissionRequest / * | moshi-hook | **carries.** Already in `~/.codex/hooks.json` as `moshi-hook codex-hook`. |
 | SH3 | PostToolUse / Bash | `orchestrator/hooks/pr-notify.mjs` | **carries (port).** Codex PostToolUse matches shell as `Bash` (hooks docs). The `tool_response` field it reads is unverified; U1 settles it. Port in U12. |
-| SH4 | PostToolUse / Write\|Edit\|MultiEdit | `orchestrator/hooks/judgement-fit-posttool.sh` | **proposed exclusion.** Orchestrator-session gated (F14). Codex `apply_patch` would match `Edit`/`Write` if ported. |
-| SH5 | PostToolUse / Bash | `orchestrator/hooks/evals-touch-post.mjs` | **proposed exclusion.** Header says it fails closed outside the orchestrator session. |
+| SH4 | PostToolUse / Write\|Edit\|MultiEdit | `orchestrator/hooks/judgement-fit-posttool.sh` | **(v5, R7) proposed exclusion, open for Jo.** It is **not** session-gated. It fires in any session that writes `~/.claude/orchestrator/state/JUDGEMENT.md` (F14). In Codex it would fire only if ported with `apply_patch` path extraction, because it reads `file_path`/`path`. Recommended: exclude unless Jo edits the judgement file from Codex. If Jo does, port it in its own unit with U3's `apply_patch` path accessor, proved by a Codex `apply_patch` to that file producing its cap verdict and a patch to any other file producing nothing. |
+| SH5 | PostToolUse / Bash | `orchestrator/hooks/evals-touch-post.mjs` | **proposed exclusion.** Session-id gate inline (`evals-touch-post.mjs:77-81`, F14). It cannot match a Codex session as written. |
 | SH6 | PostToolUse / AskUserQuestion | moshi-hook | **does not apply, pending U1.** No hookable Codex question tool is known (see Unverified). |
 | SH7 | PostToolUse / ExitPlanMode | moshi-hook | **does not apply.** Codex has no `ExitPlanMode` tool. Unverified beyond the hooks docs' tool table; U1 settles it. |
-| SH8 | PreToolUse / Bash | `orchestrator/hooks/staging-guard.mjs` | **proposed exclusion.** Header: session gate, fails closed. |
-| SH9 | PreToolUse / Bash | `orchestrator/hooks/ledger-write-guard.mjs` | **proposed exclusion.** Orchestrator-session gated (F14, semantics not read). |
-| SH10 | PreToolUse / Agent\|Task | `orchestrator/hooks/brief-clause-guard.mjs` | **proposed exclusion.** Orchestrator-session gated (F14, semantics not read). |
+| SH8 | PreToolUse / Bash | `orchestrator/hooks/staging-guard.mjs` | **proposed exclusion.** Session-id gate (`staging-guard.mjs:93`). |
+| SH9 | PreToolUse / Bash | `orchestrator/hooks/ledger-write-guard.mjs` | **proposed exclusion.** Session-id gate (`ledger-write-guard.mjs:228`). |
+| SH10 | PreToolUse / Agent\|Task | `orchestrator/hooks/brief-clause-guard.mjs` | **(v5, R7) proposed exclusion, open for Jo.** It is **not** session-gated. It guards every dispatch whose working directory is under `~/.claude` (`brief-clause-guard.mjs:259-261`), and it reads Claude dispatch fields (line 275). In Codex it would see `spawn_agent` only if the `Agent` matcher alias holds at 0.159.3 (Unverified), and would need U3's brief accessor. Recommended: exclude unless Jo dispatches Codex subagents from `~/.claude`. If Jo does, port it in its own unit, proved by a `spawn_agent` from under `~/.claude` missing a required clause being refused, and the same call from elsewhere being allowed. |
 | SH11 | PreToolUse / AskUserQuestion | moshi-hook | **does not apply, pending U1.** As SH6. |
 | SH12 | PreToolUse / ExitPlanMode | moshi-hook | **does not apply.** As SH7. |
 | SH13 | SessionEnd / * | moshi-hook | **carries (port).** Codex has SessionEnd, but `~/.codex/hooks.json` registers no moshi SessionEnd. Whether `moshi-hook codex-hook` handles SessionEnd is unverified. Port in U12. |
 | SH14 | SessionStart / * | `~/.claude/hooks/herdr-agent-state.sh` | **carries.** Already in `~/.codex/hooks.json`, twice (F14). |
-| SH15 | SessionStart / * | `orchestrator/hooks/savepoint-restore.sh` | **proposed exclusion.** Orchestrator-session gated. Header discrepancy in F14. |
+| SH15 | SessionStart / * | `orchestrator/hooks/savepoint-restore.sh` | **proposed exclusion.** Session-id gate inline (`savepoint-restore.sh:30`). Header discrepancy in F14. |
 | SH16 | SessionStart / * | moshi-hook | **carries.** Already in `~/.codex/hooks.json`. |
-| SH17 | Stop / * | `orchestrator/hooks/savepoint-guard.mjs` | **proposed exclusion.** Orchestrator-session gated. |
-| SH18 | Stop / * | `orchestrator/hooks/publish-stop.mjs` | **proposed exclusion.** Orchestrator-session gated. |
-| SH19 | Stop / * | `orchestrator/hooks/phantom-claim-stop.mjs` | **proposed exclusion.** Header: "If this turn is not ours, it is not ours to judge." |
+| SH17 | Stop / * | `orchestrator/hooks/savepoint-guard.mjs` | **proposed exclusion.** Session-id gate (`savepoint-guard.mjs:88`). |
+| SH18 | Stop / * | `orchestrator/hooks/publish-stop.mjs` | **proposed exclusion.** Session-id gate (`publish-stop.mjs:84`). |
+| SH19 | Stop / * | `orchestrator/hooks/phantom-claim-stop.mjs` | **proposed exclusion.** Session-id gate (`phantom-claim-stop.mjs:98`). |
 | SH20 | Stop / * | moshi-hook | **carries.** Already in `~/.codex/hooks.json`. |
-| SH21 | UserPromptSubmit / * | `orchestrator/hooks/intake-capture.mjs` | **proposed exclusion.** Header: session gate, fails closed. |
+| SH21 | UserPromptSubmit / * | `orchestrator/hooks/intake-capture.mjs` | **proposed exclusion.** Session-id gate (`intake-capture.mjs:32`). |
 | SH22 | UserPromptSubmit / * | moshi-hook | **carries.** Already in `~/.codex/hooks.json`. |
 
-**Why the orchestrator hooks are proposed exclusions** (SH4, SH5, SH8–SH10, SH15, SH17–SH19, SH21). They act only inside the Lintel orchestrator's own Claude Code session, so ported as they are, they would do nothing in a Codex session. **Recommended:** exclude them unless Jo intends to run the orchestrator seat in Codex. If Jo does, they become a separate ticket, because the session gate itself would need a Codex identity. Open for Jo (D12).
+**Why the orchestrator hooks are proposed exclusions (v5, R7).** There are two different reasons.
+
+- **SH5, SH8, SH9, SH15, SH17–SH19 and SH21** act only when the payload's session id equals the orchestrator's Claude Code session marker, so as written they do nothing in a Codex session. **Recommended:** exclude them unless Jo intends to run the orchestrator seat in Codex. If Jo does, they become a separate ticket, because the marker would need to hold a Codex session id.
+- **SH4 and SH10** are not session-gated. Their recommendations depend on what Jo does from Codex, as their rows say.
+
+All ten are open for Jo (D12).
 
 ## Partial parity
 
@@ -318,18 +330,19 @@ Blocked by U1's MCP-context and prompt-provenance captures and by the plan-repai
   - The pair server binds a call to a session. Today it reads only `_meta["claudecode/toolUseId"]` and refuses an unbound call (`plugins/paired-coding/server/pair-server.mjs:166`, `callTool`), and it requires Claude's plugin tool prefix and `mcp_server` provenance (`plugins/paired-coding/server/binding.mjs:48`, `bareToolName`).
   - On Codex it binds through whatever request context U1 shows ties an MCP call to the hook session. The Claude binding is unchanged.
   - Agreement and stop must come from the human. Today `promptOrigin` (`plugins/paired-coding/hooks/paired-coding-hook.mjs:145`) decides that from `prompt_id` and Claude transcript provenance. On Codex it uses the provenance field U1 found. Treating every UserPromptSubmit as human is ruled out, because it drops the existing trust rule.
-  - Write paths come from U3 for `apply_patch`.
+  - (v5, R2) **The routed-write contract is kept.** While pairing, `toolVerdict` (`plugins/paired-coding/core/gate.mjs`, the pre-call verdict) allows only read-only tools and the `pair_*` verbs, with `pair_write`/`pair_edit` only while a change set is open. It refuses the host's mutating tools throughout. On Codex, `apply_patch` is a host mutating tool and is refused while pairing, whatever its paths. Writes go through `pair_write`/`pair_edit`. U6b adds `apply_patch` (and `exec_command`/shell under its Codex name) to the refused host tools. It does not route `apply_patch` paths into the boundary. Relaxing that is out of this plan; it would go to the manager as an intentional change.
   - If U1 finds no usable binding (G10) or no human-prompt provenance (G11), U6b is not built. The gap goes to Jo with its recommendation, and paired-coding is held back from U10.
 - **Proof:** one live Codex pairing lifecycle:
   1. `pair_start` succeeds and binds to the session.
   2. A card is agreed in a human prompt.
-  3. An `apply_patch` inside the agreed set is allowed; one outside it is denied.
+  3. (v5, R2) A `pair_write` inside the agreed set succeeds; a `pair_write` outside it is refused; a host `apply_patch` is refused, both inside and outside the agreed set and in every pairing phase.
   4. A stop typed by the human ends the session.
 
   And a test that a stop arriving without human provenance, on the Codex fixture, is rejected.
 - **Must stay true:**
   - An unbound MCP call is refused before any verb executes, as today.
   - paired-coding fails closed only while engaged (AGENTS.md item 6 exception).
+  - (v5, R2) Outside pairing (phase `inactive`), `apply_patch` is allowed, as every host tool is today (`toolVerdict`'s inactive branch).
 
 ### U7. Agents as Codex TOML
 
