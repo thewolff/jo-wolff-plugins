@@ -56,7 +56,9 @@ export function transcriptCalls(text) {
   return {
     shell: calls.some((c) => body(c).includes("probe-shell-ok")),
     mcp: calls.some((c) => body(c).includes("probe_echo")),
-    ctx: calls.some((c) => /mcp__ctx__|"ctx"/.test(body(c))),
+    // A ctx call is one whose own name or server field says ctx; text inside another call's
+    // arguments (a shell command that mentions mcp__ctx__status) is not.
+    ctx: calls.some((c) => (typeof c.name === "string" && c.name.startsWith("mcp__ctx__")) || c.server === "ctx"),
     assistant,
     callTypes: [...new Set(calls.map((c) => c.type))].sort(),
   };

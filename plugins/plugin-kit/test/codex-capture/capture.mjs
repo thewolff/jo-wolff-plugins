@@ -314,6 +314,26 @@ else if (cmd === "finalize") {
   console.log(`finalize: overwrote the login's values in ${changed.length} file(s) inside the throwaway home`);
   const lo = spawnSync(CODEX, ["logout"], { env, encoding: "utf8" });
   console.log(`finalize: codex logout exited ${lo.status}${(lo.stdout + lo.stderr).trim() ? `: ${r.text((lo.stdout + lo.stderr).trim())}` : ""}`);
+  // A credential Codex keeps somewhere other than auth.json would not be in `secrets`, so every
+  // file that can hold session data is overwritten whole: sessions/, every sqlite file, and the
+  // capture's copies of session transcripts. Only regular files whose real path is inside the
+  // home; links are not followed. The fixtures were published before this runs.
+  const wiped = [];
+  const wipe = (d) => {
+    for (const n of readdirSync(d)) {
+      const p = join(d, n);
+      const ls = lstatSync(p);
+      if (ls.isDirectory()) wipe(p);
+      else if (ls.isFile() && realpathSync(p).startsWith(`${home}/`)) {
+        const rel = p.slice(home.length + 1);
+        if (rel.startsWith("sessions/") || /\.sqlite(-wal|-shm|-journal)?$/.test(n) || (rel.startsWith("capture-work/raw/records/") && n.endsWith(".transcript"))) {
+          const b = readFileSync(p); b.fill(0x58); writeFileSync(p, b); wiped.push(rel);
+        }
+      }
+    }
+  };
+  wipe(home);
+  console.log(`finalize: overwrote ${wiped.length} session, sqlite and transcript file(s) whole inside the throwaway home`);
   let st = null;
   try { st = lstatSync(authPath); } catch { /* gone */ }
   if (st) {
@@ -339,7 +359,10 @@ else if (cmd === "finalize") {
   // Compared through real paths, so a link in the way cannot redirect the copy.
   const realParent = (p) => { try { return realpathSync(dirname(p)); } catch { return null; } };
   const isLink = (p) => { try { return lstatSync(p).isSymbolicLink(); } catch { return false; } };
-  if (out !== FIXTURES || realParent(out) === null || realParent(out) !== realParent(FIXTURES) || isLink(out)) die(2, `--out must be ${FIXTURES}, reached without links; refusing to write anywhere else`);
+  // And the real location must sit inside this worktree, so a linked ancestor cannot send it out.
+  const top = spawnSync("git", ["-C", HERE, "rev-parse", "--show-toplevel"], { encoding: "utf8" });
+  const realTop = top.status === 0 ? realpathSync(top.stdout.trim()) : null;
+  if (out !== FIXTURES || realParent(out) === null || realParent(out) !== realParent(FIXTURES) || isLink(out) || !realTop || !realParent(out).startsWith(`${realTop}/`)) die(2, `--out must be ${FIXTURES}, reached without links and inside the worktree${realTop ? ` (${realTop})` : ""}; refusing to write anywhere else`);
   const occupied = () => existsSync(out) && readdirSync(out).length > 0;
   if (occupied()) die(2, `${out} already has files; move them away first (nothing is overwritten)`);
   captureAll();

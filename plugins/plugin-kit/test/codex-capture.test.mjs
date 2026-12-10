@@ -206,3 +206,39 @@ test("scrubSecrets: a link inside the folder to a file outside it is neither fol
   assert.deepEqual(scrubSecrets(inside, ["opaque-refresh-ijklmnop"]), []);
   assert.equal(readFileSync(outside, "utf8"), "opaque-refresh-ijklmnop");
 });
+
+test("gate 1 (gap 2): a shell call that merely mentions ctx is not a ctx call; only an mcp__ctx__ name or a ctx server field is", () => {
+  const mention = JSON.stringify({ type: "response_item", payload: { type: "function_call", name: "exec_command", arguments: '{"cmd":"echo mcp__ctx__status \\"ctx\\""}' } });
+  assert.equal(transcriptCalls(mention).ctx, false);
+  const byName = JSON.stringify({ type: "response_item", payload: { type: "function_call", name: "mcp__ctx__status", arguments: "{}" } });
+  const byServer = JSON.stringify({ type: "event_msg", payload: { type: "mcp_tool_call", server: "ctx", tool: "status" } });
+  assert.equal(transcriptCalls(byName).ctx, true);
+  assert.equal(transcriptCalls(byServer).ctx, true);
+});
+
+test("capture run (gap 3): --out reached through a linked ancestor outside the worktree is refused (exit 2); the same path without the link is not refused", async () => {
+  const { cpSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync, chmodSync } = await import("node:fs");
+  const { spawnSync } = await import("node:child_process");
+  const { tmpdir } = await import("node:os");
+  const { dirname, join } = await import("node:path");
+  const here = dirname(new URL(import.meta.url).pathname);
+  const make = (linked) => {
+    const repo = realpathSync(mkdtempSync(join(tmpdir(), "capout-")));
+    spawnSync("git", ["init", "-q", repo]);
+    const test = join(repo, "plugins", "plugin-kit", "test");
+    mkdirSync(test, { recursive: true });
+    cpSync(join(here, "codex-capture"), join(test, "codex-capture"), { recursive: true });
+    if (linked) { const outside = mkdtempSync(join(tmpdir(), "capout-elsewhere-")); symlinkSync(outside, join(test, "fixtures")); }
+    else mkdirSync(join(test, "fixtures"));
+    const bin = join(repo, "codex-stub");
+    writeFileSync(bin, '#!/bin/sh\n[ "$1" = "--version" ] && echo "codex-cli 0.175.0" && exit 0\nexit 9\n'); chmodSync(bin, 0o755);
+    const home = mkdtempSync(join(tmpdir(), "capout-home-"));
+    return spawnSync(process.execPath, [join(test, "codex-capture", "capture.mjs"), "run", "--out", join(test, "fixtures", "codex-0.175.0")],
+      { encoding: "utf8", env: { ...process.env, NODE_TEST_CONTEXT: "", CODEX_HOME: home, REAL_CODEX_HOME: join(home, "no-real"), CAPTURE_CODEX_BIN: bin } });
+  };
+  const linked = make(true);
+  assert.equal(linked.status, 2, linked.stderr);
+  assert.match(linked.stderr, /refusing to write anywhere else/);
+  const plain = make(false);
+  assert.notEqual(plain.status, 2, plain.stderr);
+});
