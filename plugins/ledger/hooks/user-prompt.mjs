@@ -61,15 +61,60 @@ function humanVerbOf(tokens) {
   return v === "dismiss" || v === "waive" ? v : null;
 }
 
-/** The review verbs (dismiss, waive) of the prompt's lines that start with one, in order. */
+// A Band-delivered prompt (0.4.13): Band runs Claude with stream-json input and hands the hook the
+// whole envelope, an instruction header and one `<band-message …>` element whose body is the
+// sender's text. Band writes a `<` inside a body as `&lt;`, so a body cannot open a second element.
+const BAND_HEADERS = ["[INCOMING BAND MESSAGE]", "[BAND MESSAGE PUSHED INTO ACTIVE TURN]"];
+// An answer typed into a question box: `@<asker> ⁣jam-hitl-answer⁣Answer <ID>: <text>`.
+const HITL_MARK = "⁣jam-hitl-answer⁣";
+const HITL_PREFIX = /^(?:@[\w.-]+\/[\w.-]+\s+)*⁣jam-hitl-answer⁣Answer\s+\S+:\s*/;
+const MENTIONS = /^(?:@[\w.-]+\/[\w.-]+\s+)+/;
+
+const isBandPrompt = (prompt) => BAND_HEADERS.some((h) => String(prompt ?? "").startsWith(h));
+
+/** A line with any question-box answer prefix and leading `@owner/handle` mentions removed. */
+const bandBodyText = (line) => line.trim().replace(HITL_PREFIX, "").replace(MENTIONS, "");
+
+/** The review verbs (dismiss, waive) of the prompt's lines that start with one, in order; in a Band prompt, after the mentions. */
 export function humanVerbLines(prompt) {
+  const band = isBandPrompt(prompt);
   const verbs = [];
   for (const l of String(prompt ?? "").split(/\r?\n/)) {
-    const body = stripComment(l);
+    const body = stripComment(band ? bandBodyText(l) : l);
     const v = body ? humanVerbOf(tokenize(body)) : null;
     if (v) verbs.push(v);
   }
   return verbs;
+}
+
+/** The one `<band-message>` element of a Band prompt as { attrs, body }; null unless there is exactly one. */
+function bandElement(prompt) {
+  const text = String(prompt ?? "");
+  if (!isBandPrompt(text)) return null;
+  if ((text.match(/<band-message[\s>]/g) ?? []).length !== 1 || (text.match(/<\/band-message>/g) ?? []).length !== 1) return null;
+  const m = text.match(/<band-message\s([^>]*)>([\s\S]*?)<\/band-message>/);
+  if (!m) return null;
+  const attrs = Object.fromEntries([...m[1].matchAll(/([\w-]+)="([^"]*)"/g)].map(([, k, v]) => [k, v]));
+  return { attrs, body: m[2] };
+}
+
+/**
+ * The `review waive …` line of a Band prompt the owner typed, or null. Every rule holds or nothing
+ * is returned: a Band header; exactly one message element; `from-type="human"` and a `from-id` in
+ * the user-level `review.bandOwnerIds`; no question-box answer marker (its text may be an
+ * agent-written option); and a body that is one line which, after leading `@owner/handle`
+ * mentions, is `review waive …`. The line then goes through `applyLines` like a typed one.
+ */
+export function bandWaiveLine(prompt, ownerIds) {
+  const el = bandElement(prompt);
+  if (!el || !Array.isArray(ownerIds) || !ownerIds.length) return null;
+  if (el.attrs["from-type"] !== "human" || !ownerIds.includes(el.attrs["from-id"])) return null;
+  if (el.body.includes(HITL_MARK)) return null;
+  const lines = el.body.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (lines.length !== 1) return null;
+  const line = lines[0].replace(MENTIONS, "");
+  const body = stripComment(line);
+  return body && humanVerbOf(tokenize(body)) === "waive" ? line : null;
 }
 
 /** The line that says a typed review dismiss or waive was not applied because the prompt held prose. */
@@ -180,7 +225,9 @@ export function handle(input, { env = process.env, now = Date.now() } = {}) {
   const { cfg, cwd } = ready;
   const sessionId = typeof input.session_id === "string" && input.session_id ? input.session_id : null;
   const promptId = typeof input.prompt_id === "string" && input.prompt_id ? input.prompt_id : null;
-  const lines = ledgerLines(input.prompt);
+  // A Band prompt is never all ledger lines (its header is prose); the owner's one waive line stands in (0.4.13).
+  const bandLine = bandWaiveLine(input.prompt, cfg.config.review?.bandOwnerIds);
+  const lines = ledgerLines(input.prompt) ?? (bandLine ? [bandLine] : null);
   const watch = Boolean(sessionId) && existsSync(cfg.config.db);
   const answers = watch && cfg.config.inject.answers !== false;
   // A typed review dismiss or waive inside a prompt with prose applies nothing; say so (0.4.12).
