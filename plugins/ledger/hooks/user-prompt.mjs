@@ -95,7 +95,9 @@ function bandElement(prompt) {
   const m = text.match(/<band-message\s([^>]*)>([\s\S]*?)<\/band-message>/);
   if (!m) return null;
   const attrs = Object.fromEntries([...m[1].matchAll(/([\w-]+)="([^"]*)"/g)].map(([, k, v]) => [k, v]));
-  return { attrs, body: m[2] };
+  // Band writes the sender's `&` as `&amp;` and `<` as `&lt;`; undo that once, after the element count,
+  // so the line reaches the parser (and waive()'s placeholder check) as the sender typed it.
+  return { attrs, body: m[2].replace(/&(amp|lt);/g, (_, e) => (e === "amp" ? "&" : "<")) };
 }
 
 /**
