@@ -62,10 +62,14 @@ const IGNORED_KEY_REASON = {
   if: "Codex ignores `if`, so the handler would run on every match, not only the ones the condition selects",
 };
 
+// Codex reads timeout as u64 and additionalContextLimit as usize (64-bit here): anything larger
+// fails the parse. JSON numbers are doubles, so this bound is the nearest double, 2^64.
+const U64_MAX = 2 ** 64 - 1;
+
 const isType = (value, type) =>
-  Array.isArray(type) ? type.includes(value) : type === "uint" ? Number.isInteger(value) && value >= 0 : typeof value === type;
+  Array.isArray(type) ? type.includes(value) : type === "uint" ? Number.isInteger(value) && value >= 0 && value <= U64_MAX : typeof value === type;
 const typeName = (type) =>
-  Array.isArray(type) ? `one of ${type.map((t) => JSON.stringify(t)).join(", ")}` : type === "uint" ? "a non-negative integer" : `a ${type}`;
+  Array.isArray(type) ? `one of ${type.map((t) => JSON.stringify(t)).join(", ")}` : type === "uint" ? "a non-negative integer of at most 18446744073709551615" : `a ${type}`;
 
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 

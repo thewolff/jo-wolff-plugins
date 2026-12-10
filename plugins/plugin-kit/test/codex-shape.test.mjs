@@ -85,7 +85,7 @@ test("codex-shape rule 3: unknown keys, a non-command type, a missing command an
     'hooks/hooks.json: hooks.Stop[0].hooks[0]: key "shell": not a Codex command-handler field, so Codex ignores it',
     'hooks/hooks.json: hooks.Stop[0].hooks[1]: type "prompt"; this check accepts command handlers only',
     "hooks/hooks.json: hooks.Stop[0].hooks[2]: command is missing or not a non-empty string; Codex drops the whole file",
-    "hooks/hooks.json: hooks.Stop[0].hooks[3].timeout: not a non-negative integer; Codex drops the whole file",
+    "hooks/hooks.json: hooks.Stop[0].hooks[3].timeout: not a non-negative integer of at most 18446744073709551615; Codex drops the whole file",
     "hooks/hooks.json: hooks.Stop[0].hooks[3].async: not a boolean; Codex drops the whole file",
     "hooks/hooks.json: hooks.Stop[1].matcher: not a string; Codex drops the whole file",
   ]);
@@ -186,4 +186,12 @@ test("codex-shape (R14): fields are judged as Codex's deserializer reads them", 
   assert.deepEqual(fails({ hooks: { Stop: [{ matcher: null, hooks: [{ ...cmd("s.mjs"), timeout: null, statusMessage: null, commandWindows: null, additionalContextLimit: null, onFailure: null }] }] } }), []);
   assert.match(fails({ hooks: { Stop: [{ hooks: [{ ...cmd("s.mjs"), commandWindows: "a", command_windows: "b" }] }] } })[0], /both commandWindows and command_windows/);
   assert.match(fails({ hooks: { Stop: [{ hooks: [{ ...cmd("s.mjs"), async: null }] }] } })[0], /async: not a boolean/);
+});
+
+test("codex-shape (R14 boundary): timeout and additionalContextLimit must fit Codex's unsigned 64-bit field", () => {
+  const fails = (h) => checkCodexShape(plugin({ "hooks/hooks.json": { hooks: { Stop: [{ hooks: [{ ...cmd("s.mjs"), ...h }] }] } } })).failures;
+  assert.match(fails({ timeout: 1e21 })[0], /timeout: not a non-negative integer of at most 18446744073709551615/);
+  assert.match(fails({ additionalContextLimit: 1e21 })[0], /additionalContextLimit: not a non-negative integer/);
+  assert.deepEqual(fails({ timeout: Number.MAX_SAFE_INTEGER }), []);
+  assert.deepEqual(fails({ timeout: 0 }), []);
 });
