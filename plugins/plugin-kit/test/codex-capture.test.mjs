@@ -1,0 +1,149 @@
+// codex-capture.test.mjs — the Codex capture's redaction (codex-capture/redact.mjs) and its
+// analysis (codex-capture/analyze.mjs), checked with synthetic positive and negative controls.
+// These test the capture's own logic; the Codex output it reads is captured by hand (README there).
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import { filesContaining, keepExecLines, makeRedactor, secretLeaves } from "./codex-capture/redact.mjs";
+import { analyze, mcpBinding, transcriptCalls } from "./codex-capture/analyze.mjs";
+
+const SID = "01a2-session-aaaa";
+const TID = "01a2-turn-bbbb";
+
+// --- Redaction (R10) -------------------------------------------------------------------------
+
+test("redact: account ids, refresh tokens and any credential-named key are dropped at any depth", () => {
+  const r = makeRedactor();
+  const out = JSON.parse(r.json(JSON.stringify({ tokens: { account_id: "acct-1234567890", refresh_token: "rt-opaque-0123456789" }, nested: [{ accountId: "acct-x-123456" }], keep: "probe-shell-ok" })));
+  assert.equal(out.tokens, "<redacted>");
+  assert.equal(out.nested[0].accountId, "<redacted>");
+  assert.equal(out.keep, "probe-shell-ok");
+});
+
+test("redact: the throwaway login's own values are removed wherever they appear, in JSON lines and plain text", () => {
+  const auth = { tokens: { access_token: "opaque-access-abcdefgh", refresh_token: "opaque-refresh-ijklmnop", account_id: "acct-qrstuvwx" } };
+  const r = makeRedactor({ secrets: secretLeaves(auth) });
+  const jsonl = `{"type":"message","text":"saw opaque-refresh-ijklmnop here"}\n{"x":"acct-qrstuvwx"}`;
+  const text = `stderr: Authorization failed for opaque-access-abcdefgh`;
+  for (const out of [r.json(jsonl), r.text(text)]) {
+    assert.deepEqual(filesContaining({ out }, secretLeaves(auth)), [], out);
+  }
+});
+
+test("redact: JWTs, sk- keys, bearer values, emails and local paths are replaced; encrypted_content is dropped", () => {
+  const jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.c2lnbmF0dXJlLXZhbHVl";
+  const r = makeRedactor({ paths: [["/private/tmp/cap.X/home", "<codex-home>"]] });
+  const t = r.text(`${jwt} sk-abcdefghijklmnopqrst Bearer abcdefgh123 jo@realmail.com /tmp/cap.X/home/sessions`);
+  assert.equal(t, "<redacted-jwt> <redacted-key> Bearer <redacted> user@example.com <codex-home>/sessions");
+  assert.equal(JSON.parse(r.json('{"encrypted_content":"gAAAAopaque"}')).encrypted_content, "<redacted>");
+});
+
+test("keepExecLines keeps only Codex's hook result lines and the session id", () => {
+  assert.equal(keepExecLines("header\nsession id: 01a2\nmodel text with a token\nhook: Stop Completed\n  hook: PreToolUse Blocked\n"), "session id: 01a2\nhook: Stop Completed\nhook: PreToolUse Blocked");
+});
+
+// --- Gate analysis (R11) ---------------------------------------------------------------------
+
+test("gate 1: a transcript holding only the user prompt is not tool-call evidence; structured calls are", () => {
+  const promptOnly = JSON.stringify({ type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "Run echo probe-shell-ok, call probe_echo, reply probe-main-done" }] } });
+  assert.deepEqual(transcriptCalls(promptOnly), { shell: false, mcp: false, assistant: false, callTypes: [] });
+  const calls = [
+    promptOnly,
+    JSON.stringify({ type: "response_item", payload: { type: "function_call", name: "exec_command", arguments: '{"cmd":"echo probe-shell-ok"}' } }),
+    JSON.stringify({ type: "response_item", payload: { type: "function_call", name: "mcp__probe__probe_echo", arguments: '{"text":"probe-mcp"}' } }),
+    JSON.stringify({ type: "response_item", payload: { type: "message", role: "assistant", content: [{ type: "output_text", text: "probe-main-done" }] } }),
+  ].join("\n");
+  const t = transcriptCalls(calls);
+  assert.equal(t.shell && t.mcp && t.assistant, true);
+});
+
+test("gate 2: the session id as a substring of an unrelated field does not bind; structured equal ids do", () => {
+  const hook = { payload: { session_id: SID, turn_id: TID } };
+  const loose = { params: { _meta: { note: `seen ${SID} and ${TID}`, callId: "c1" } } };
+  assert.equal(mcpBinding(loose, hook).bound, false);
+  const wrongTurn = { params: { _meta: { "x-codex-turn-metadata": { session_id: SID, turn_id: "other" } } } };
+  assert.equal(mcpBinding(wrongTurn, hook).bound, false);
+  const bound = { params: { _meta: { sessionId: SID, "x-codex-turn-metadata": { session_id: SID, turn_id: TID } } } };
+  assert.equal(mcpBinding(bound, hook).bound, true);
+});
+
+const rec = (session, event, extra = {}) => ({ file: `${session}-${event}-${extra.tag ?? "claude-root"}-${Math.random()}`, session, event, tag: "claude-root", payload: { session_id: SID, hook_event_name: event, ...(extra.payload ?? {}) }, ...extra });
+const byId = (items, id) => items.find((i) => i.id === id);
+
+test("gate 3: one human prompt with no injected continuation proves nothing; a continuation with one UserPromptSubmit does", () => {
+  const prompt = "Reply with exactly: probe-stop-block-first";
+  const sessions = [{ name: "stop-block", prompt, code: 0, last: "PROBE-STOP-CONTINUED", hookLines: ["hook: Stop Blocked"] }];
+  const human = [rec("stop-block", "UserPromptSubmit", { payload: { prompt } })];
+  assert.equal(byId(analyze({ records: [...human, rec("stop-block", "Stop")], sessions }), "gate3.injected-prompt-skips-UserPromptSubmit").status, "missing");
+  const continued = [...human, rec("stop-block", "Stop", { responded: { id: "stop-block" } }), rec("stop-block", "Stop")];
+  const g = byId(analyze({ records: continued, sessions }), "gate3.injected-prompt-skips-UserPromptSubmit");
+  assert.equal(g.status, "observed");
+  assert.match(g.result, /^yes/);
+  const twice = [...continued, rec("stop-block", "UserPromptSubmit", { payload: { prompt: "Before you finish..." } })];
+  assert.match(byId(analyze({ records: twice, sessions }), "gate3.injected-prompt-skips-UserPromptSubmit").result, /^no/);
+});
+
+// --- Output handling (R12) -------------------------------------------------------------------
+
+test("outputs: a failed session, or a hook that never returned the response, is missing, never 'applied'", () => {
+  const sessions = [{ name: "outputs", code: 1, last: "", hookLines: [] }, { name: "ups-block", code: 1, last: "", hookLines: [] }];
+  const records = [rec("outputs", "PreToolUse", { tag: "m=*", responded: { id: "pre-deny" }, payload: { tool_name: "Bash", tool_input: { command: "echo probe-deny-me" } } })];
+  const items = analyze({ records, sessions });
+  for (const id of ["output.PreToolUse.deny", "output.UserPromptSubmit.block", "output.PreCompact.systemMessage", "output.SessionStart.additionalContext"]) {
+    assert.equal(byId(items, id).status, "missing", id);
+  }
+});
+
+test("outputs: a completed session separates applied, not applied and Codex-failed", () => {
+  const sessions = [{ name: "outputs", code: 0, last: "PROBE-UPS-5183\nprobe-outputs-done", hookLines: ["hook: PreToolUse Failed", "hook: UserPromptSubmit Completed"] }];
+  const records = [
+    rec("outputs", "UserPromptSubmit", { responded: { id: "ups-ctx" } }),
+    rec("outputs", "SessionStart", { responded: { id: "ss-ctx" } }),
+    rec("outputs", "PreToolUse", { tag: "m=*", responded: { id: "pre-deny" }, payload: { tool_name: "Bash", tool_input: { command: "echo probe-deny-me" } } }),
+  ];
+  const items = analyze({ records, sessions });
+  assert.match(byId(items, "output.UserPromptSubmit.additionalContext").result, /^applied: yes/);
+  assert.match(byId(items, "output.SessionStart.additionalContext").result, /^applied: no/);
+  assert.match(byId(items, "output.PreToolUse.deny").result, /^failed/);
+});
+
+test("matchers: a named matcher that does not fire for a call the catch-all saw is a recorded no, not a rerun", () => {
+  const call = { tool_name: "Bash", tool_use_id: "t1", tool_input: { command: "echo probe-shell-ok" } };
+  const records = [rec("main", "PreToolUse", { tag: "m=*", payload: call }), rec("main", "PreToolUse", { tag: "m=Bash", payload: call })];
+  const sessions = [{ name: "main", code: 0, last: "probe-main-done", hookLines: [] }];
+  assert.equal(byId(analyze({ records, sessions }), "claims.Bash-matches-shell").result, "yes");
+  const apply = { tool_name: "apply_patch", tool_use_id: "t2", tool_input: { command: "*** Add File: probe-a.txt\n*** Add File: probe-b.txt" } };
+  const items = analyze({ records: [rec("main", "PreToolUse", { tag: "m=*", payload: apply }), rec("main", "PreToolUse", { tag: "m=Edit", payload: apply })], sessions });
+  const m = byId(items, "claims.apply_patch-matches-Edit-Write");
+  assert.equal(m.status, "observed");
+  assert.match(m.result, /^no \(fired: m=\*, m=Edit\)/);
+});
+
+test("compaction: PreCompact counts as paired only with a compact SessionStart in the same thread", () => {
+  const sessions = [{ name: "compact", code: 0, last: "probe-compact-1", hookLines: [] }];
+  const other = rec("compact", "SessionStart", { payload: { source: "compact", session_id: "different-thread" } });
+  const pre = rec("compact", "PreCompact");
+  assert.equal(byId(analyze({ records: [pre, other], sessions }), "lifecycle.compact-then-SessionStart-compact").result, "no");
+  const same = rec("compact", "SessionStart", { payload: { source: "compact", session_id: SID } });
+  assert.equal(byId(analyze({ records: [pre, same], sessions }), "lifecycle.compact-then-SessionStart-compact").result, "yes");
+});
+
+test("scrubSecrets: every copy of the login's values is overwritten in place, byte for byte; the skipped file and other bytes are untouched", async () => {
+  const { mkdtempSync, mkdirSync, readFileSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { scrubSecrets } = await import("./codex-capture/redact.mjs");
+  const d = mkdtempSync(join(tmpdir(), "scrub-"));
+  mkdirSync(join(d, "sessions"));
+  const secret = "opaque-refresh-ijklmnop";
+  writeFileSync(join(d, "sessions", "rollout.jsonl"), `{"a":"${secret}"}\n{"b":"keep"}\n`);
+  writeFileSync(join(d, "state.sqlite"), Buffer.concat([Buffer.from([0, 1, 2]), Buffer.from(secret), Buffer.from([3])]));
+  writeFileSync(join(d, "auth.json"), `{"t":"${secret}"}`);
+  writeFileSync(join(d, "clean.txt"), "nothing here");
+  const hit = scrubSecrets(d, [secret], [join(d, "auth.json")]).sort();
+  assert.deepEqual(hit, [join(d, "sessions", "rollout.jsonl"), join(d, "state.sqlite")].sort());
+  assert.equal(readFileSync(join(d, "sessions", "rollout.jsonl"), "utf8"), `{"a":"${"X".repeat(secret.length)}"}\n{"b":"keep"}\n`);
+  assert.equal(readFileSync(join(d, "state.sqlite")).length, 4 + secret.length);
+  assert.match(readFileSync(join(d, "auth.json"), "utf8"), /opaque-refresh/);
+  assert.deepEqual(scrubSecrets(d, [secret], [join(d, "auth.json")]), []);
+});

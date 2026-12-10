@@ -5,12 +5,15 @@ hook output the plugins in this repository emit. The fixtures it writes, under
 `../fixtures/codex-0.175.0/`, are what the Codex compatibility code is tested against
 (AGENTS.md item 4: parsers of another tool's output are tested against captured output).
 
-Run by hand only, never by `node --test`. Each `.mjs` here exits at once when
-`NODE_TEST_CONTEXT` is set.
+Run by hand only, never by `node --test`. `capture.mjs`, `record.mjs` and `mcp-echo.mjs` exit at
+once when `NODE_TEST_CONTEXT` is set; `analyze.mjs` and `redact.mjs` only export functions, which
+`../codex-capture.test.mjs` tests with synthetic positive and negative controls.
 
 | File | What it is |
 |---|---|
-| `capture.mjs` | `smoke` installs the probe into the throwaway Codex home and runs one turn, printing the thread id; `run --out <dir>` runs the capture sessions, writes redacted fixtures and `coverage.md`, and exits 3 when any item is missing |
+| `capture.mjs` | `smoke` installs the probe into the throwaway Codex home and runs one turn, printing the thread id; `run --out ../fixtures/codex-0.175.0` (no other path; refused when it already has files) runs the capture sessions, writes redacted fixtures and `coverage.md` to a staging folder, checks them for the login's own values and the home path, then copies them in, and exits 3 when any item is missing; `dispose`, run by the runner before logout, overwrites every copy of the login's values outside `auth.json` |
+| `analyze.mjs` | pure: turns the records into coverage items, separating trigger, observed result, Codex-failed hook and missing; the three plan-repair gates are read structurally (transcript call records, `_meta` ids equal to the hook's, an injected continuation's UserPromptSubmit count) |
+| `redact.mjs` | redaction by key and pattern, the login's own values removed wherever they appear, and `scrubSecrets` for `dispose` |
 | `record.mjs` | the probe plugin's hook command: saves each payload, its environment's plugin-root variables, and a copy of the transcript, then returns the output the capture assigned to that event |
 | `mcp-echo.mjs` | a stdio MCP server with one read-only tool, `probe_echo`; saves every request Codex sends it, `_meta` included |
 
@@ -33,3 +36,6 @@ run for that invocation only and no trust hash is written.
   `missing`. Rerun the capture.
 - Redaction leaves the home path in a file: `capture.mjs` exits 1 naming the file, and nothing
   should be committed from that run.
+
+The MCP calls go to the probe echo server, not ctx: it saves each request exactly as Codex sent
+it. ctx itself is proved by the ctx MCP script's live check (plan U9).

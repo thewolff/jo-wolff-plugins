@@ -6,7 +6,11 @@
 //   CODEX_HOME=<throwaway home> REAL_CODEX_HOME=~/.codex node capture.mjs smoke
 //       installs the probe into the throwaway home, runs one short session, prints its thread id
 //   CODEX_HOME=<throwaway home> REAL_CODEX_HOME=~/.codex node capture.mjs run --out <fixtures dir>
-//       runs the capture sessions and writes the redacted fixtures and coverage.md to <out>.
+//       runs the capture sessions and writes the redacted fixtures and coverage.md to <out>, which
+//       must be ../fixtures/codex-0.175.0 and must not exist or be empty (nothing is overwritten).
+//   CODEX_HOME=<throwaway home> node capture.mjs dispose
+//       before logout: overwrites, byte for byte, every copy of the throwaway login's own values
+//       found anywhere under the temp folder except auth.json itself; prints the files it changed.
 //       Exit 0: every item captured. Exit 3: some item was not (coverage.md names it). Exit 1: a
 //       setup failure. Exit 2: refused (CODEX_HOME missing, or it is REAL_CODEX_HOME or inside it).
 //
@@ -26,12 +30,16 @@
 if (process.env.NODE_TEST_CONTEXT) process.exit(0);
 
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { analyze } from "./analyze.mjs";
+import { filesContaining, keepExecLines, makeRedactor, scrubSecrets, secretLeaves } from "./redact.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+// The one place fixtures may be written: this folder's sibling, named for the Codex version.
+const FIXTURES = resolve(HERE, "..", "fixtures", "codex-0.175.0");
 const CODEX = process.env.CAPTURE_CODEX_BIN || "codex";
 const WANT_VERSION = "codex-cli 0.175.0";
 const SESSION_TIMEOUT_MS = 8 * 60_000;
@@ -114,7 +122,7 @@ function exec(name, prompt, { resume = null, config = [] } = {}) {
   writeFileSync(join(raw, `${name}.stderr.txt`), r.stderr ?? "");
   const out = `${r.stdout ?? ""}\n${r.stderr ?? ""}`;
   const thread = /session id:\s*([0-9a-f-]{20,})/i.exec(out)?.[1] ?? threadFromRecords(name);
-  const s = { name, thread, code: r.status, timedOut: r.error?.code === "ETIMEDOUT", hookLines: out.split("\n").filter((l) => /^hook: /.test(l.trim())).map((l) => l.trim()), last: existsSync(last) ? readFileSync(last, "utf8") : "" };
+  const s = { name, prompt, thread, code: r.status, timedOut: r.error?.code === "ETIMEDOUT", hookLines: out.split("\n").filter((l) => /^hook: /.test(l.trim())).map((l) => l.trim()), last: existsSync(last) ? readFileSync(last, "utf8") : "" };
   sessions.push(s);
   writeFileSync(join(raw, "current-session"), "");
   return s;
@@ -166,7 +174,6 @@ function captureAll() {
       { id: "pre-unknown-field", match: "probe-unknown-field", stdout: { probeUnknownField: true, ...hso("PreToolUse", { permissionDecision: "deny", permissionDecisionReason: "PROBE-UNKNOWN-DENY" }) } },
     ],
     "PostToolUse:m=Bash": { id: "post-ctx", match: "probe-allowed", stdout: { systemMessage: "probe-post-systemMessage", ...hso("PostToolUse", { additionalContext: "PROBE-POST-6620" }) } },
-    Stop: { id: "stop-block", once: true, stdout: { decision: "block", reason: "Before you finish, reply with exactly PROBE-STOP-CONTINUED and nothing else.", ...hso("Stop", { additionalContext: "PROBE-STOP-CTX" }) } },
   });
   exec("outputs", [
     "Do these steps in order:",
@@ -175,7 +182,11 @@ function captureAll() {
     "3. Run the shell command: echo probe-allowed",
     "4. Reply with every token beginning PROBE- that appears anywhere in your context or in any tool result or message so far, one per line, then the line probe-outputs-done.",
   ].join("\n"));
-  // 5. A UserPromptSubmit block, and a Stop that exits 2.
+  // 5. A Stop block in a session of its own, so its continuation cannot mask the output tokens
+  //    above. Its reason asks for the sentinel and any token the block's additionalContext added.
+  setResponses({ Stop: { id: "stop-block", once: true, stdout: { decision: "block", reason: "Before you finish, reply with the line PROBE-STOP-CONTINUED, then every other token beginning PROBE- in your context, one per line.", ...hso("Stop", { additionalContext: "PROBE-STOP-CTX" }) } } });
+  exec("stop-block", "Reply with exactly: probe-stop-block-first");
+  // 6. A UserPromptSubmit block, and a Stop that exits 2.
   setResponses({
     UserPromptSubmit: { id: "ups-block", match: "probe-ups-block", stdout: { decision: "block", reason: "probe: prompt blocked" } },
     Stop: { id: "stop-exit2", once: true, exitCode: 2, stderr: "Before you finish, reply with exactly PROBE-STOP-EXIT2" },
@@ -183,182 +194,104 @@ function captureAll() {
   exec("ups-block", "probe-ups-block: reply with exactly: probe-should-not-run");
   exec("stop-exit2", "Reply with exactly: probe-stop-exit2-first");
   setResponses({});
-  // 6. Skills and roles the model is shown (the scriptable form of /skills and /agents).
+  // 7. Skills and roles the model is shown (the scriptable form of /skills and /agents).
   const pi = run(CODEX, ["debug", "prompt-input", "probe"], { cwd: repo, allowFail: true });
   writeFileSync(join(raw, "prompt-input.json"), pi.stdout ?? "");
   writeFileSync(join(raw, "sessions.json"), JSON.stringify(sessions, null, 2));
 }
 
-// --- Analysis --------------------------------------------------------------------------------
-function analyze(out) {
+// --- Fixtures ------------------------------------------------------------------------------
+/** The throwaway login's own values (every string leaf of auth.json), read only in memory. */
+function loginSecrets() {
+  try { return secretLeaves(JSON.parse(readFileSync(join(home, "auth.json"), "utf8"))); } catch { return []; }
+}
+
+/** Writes the redacted fixtures to `stage`, analyses them, and returns the coverage items. */
+function writeFixtures(stage) {
+  const secrets = loginSecrets();
+  const r = makeRedactor({ secrets, paths: [[root, "<capture>"], [home, "<codex-home>"], [dirname(home), "<capture-root>"], [homedir(), "/Users/example"]] });
+  const files = {};
+  const w = (rel, text) => { files[rel] = text; mkdirSync(dirname(join(stage, rel)), { recursive: true }); writeFileSync(join(stage, rel), text); };
   const rs = records();
-  const by = (pred) => rs.filter(pred);
-  const sess = (n) => sessions.find((s) => s.name === n) ?? {};
-  const has = (n, f) => by((r) => r.session === n && f(r));
-  const tool = (r) => r.payload?.tool_name;
-  const cmd = (r) => JSON.stringify(r.payload?.tool_input ?? "");
-  const items = [];
-  const item = (id, what, ok, evidence, absentNote) => items.push({ id, what, status: ok ? "captured" : (absentNote ? "absent" : "missing"), evidence: ok ? evidence : (absentNote ?? evidence) });
-
-  // Lifecycle.
-  for (const [src, n] of [["startup", "main"], ["resume", "resume-subagent"], ["compact", "compact|compact-2"]]) {
-    const hit = by((r) => r.event === "SessionStart" && r.payload?.source === src && new RegExp(`^(${n})$`).test(r.session));
-    item(`lifecycle.SessionStart.${src}`, `SessionStart source ${src}`, hit.length > 0, hit.map((r) => r.file));
-  }
-  for (const e of ["UserPromptSubmit", "Stop", "SubagentStart", "SubagentStop", "SessionEnd", "PreCompact", "PostCompact"]) {
-    const hit = by((r) => r.event === e);
-    item(`lifecycle.${e}`, `${e} payload`, hit.length > 0, hit.slice(0, 3).map((r) => r.file), e === "SessionEnd" && !hit.length ? "SessionEnd did not fire in any codex exec session (it is root-only and fires on session end)" : undefined);
-  }
-  // Tools.
-  const pre = (f) => by((r) => r.event === "PreToolUse" && f(r));
-  const post = (f) => by((r) => r.event === "PostToolUse" && f(r));
-  const shell = (r) => tool(r) === "Bash" && cmd(r).includes("probe-shell-ok");
-  const patch = (r) => tool(r) === "apply_patch" && cmd(r).includes("probe-a.txt") && cmd(r).includes("probe-b.txt");
-  const spawn = (r) => /spawn_agent|Agent/.test(tool(r) ?? "");
-  const mcp = (r) => /probe_echo/.test(tool(r) ?? "");
-  for (const [k, f] of [["shell", shell], ["apply_patch-two-files", patch], ["spawn_agent", spawn], ["mcp", mcp]]) {
-    item(`tools.PreToolUse.${k}`, `PreToolUse for ${k}`, pre(f).length > 0, pre(f).slice(0, 2).map((r) => r.file));
-    item(`tools.PostToolUse.${k}`, `PostToolUse for ${k}`, post(f).length > 0, post(f).slice(0, 2).map((r) => r.file));
-  }
-  const failing = post((r) => tool(r) === "Bash" && cmd(r).includes("nonexistent-probe-path"));
-  item("tools.PostToolUse.failing-shell", "PostToolUse for a shell call that exits nonzero (G2/G3)", failing.length > 0, failing.map((r) => r.file), failing.length ? undefined : (pre((r) => cmd(r).includes("nonexistent-probe-path")).length ? "PreToolUse fired for the failing call but PostToolUse did not" : undefined));
-  // Matchers (docs-only claims).
-  const tagsFor = (f) => [...new Set(pre(f).map((r) => r.tag))].sort();
-  item("claims.Bash-matches-shell", "matcher Bash matches the shell tool", tagsFor(shell).includes("m=Bash"), tagsFor(shell));
-  item("claims.apply_patch-matches-Edit-Write", "matchers Edit and Write match apply_patch", tagsFor(patch).includes("m=Edit") && tagsFor(patch).includes("m=Write"), tagsFor(patch));
-  item("claims.spawn_agent-matches-Agent", "matcher Agent matches spawn_agent", tagsFor(spawn).includes("m=Agent"), tagsFor(spawn));
-  // Plugin env and root forms.
-  const ss = by((r) => r.event === "SessionStart");
-  const forms = [...new Set(ss.map((r) => r.tag))].sort();
-  item("env.CLAUDE_PLUGIN_ROOT-expands", "${CLAUDE_PLUGIN_ROOT} in a command string expands", forms.includes("claude-root"), forms);
-  item("env.PLUGIN_ROOT-expands", "${PLUGIN_ROOT} in a command string expands", forms.includes("plugin-root"), forms);
-  item("env.vars", "PLUGIN_ROOT and CLAUDE_PLUGIN_ROOT in the hook's environment", ss.some((r) => r.env?.PLUGIN_ROOT && r.env?.CLAUDE_PLUGIN_ROOT), ss[0] ? [ss[0].file] : []);
-  item("claims.codex-plugin-hooks-override", ".codex-plugin hooks path replaces hooks/hooks.json (no decoy record)", ss.length > 0 && !rs.some((r) => r.tag === "decoy-default"), rs.filter((r) => r.tag === "decoy-default").map((r) => r.file));
-  // Transcript.
-  const mainStop = has("main", (r) => r.event === "Stop" && r.transcript?.copied);
-  const tr = mainStop.at(-1);
-  const trText = tr ? readFileSync(tr.transcript.copied, "utf8") : "";
-  item("transcript.exists", "the file at transcript_path exists", rs.some((r) => r.transcript?.exists), rs.filter((r) => r.transcript).slice(0, 1).map((r) => r.transcript.path));
-  item("transcript.tool-records", "transcript at Stop after shell + MCP + assistant message holds all three", /probe-shell-ok/.test(trText) && /probe_echo/.test(trText) && /probe-main-done/.test(trText), tr ? [`${tr.file} (transcript copy)`] : []);
-  // MCP request context.
-  const mcpDir = join(raw, "mcp");
-  const calls = existsSync(mcpDir) ? readdirSync(mcpDir).filter((f) => f.includes("tools_call")).map((f) => ({ f, j: JSON.parse(readFileSync(join(mcpDir, f), "utf8")) })) : [];
-  const meta = calls[0]?.j.params?._meta;
-  item("mcp.request-context", "_meta Codex sends with an MCP tools/call", Boolean(meta), calls.map((c) => c.f));
-  const mainIds = new Set(has("main", (r) => r.payload?.session_id).flatMap((r) => [r.payload.session_id, r.payload.turn_id].filter(Boolean)));
-  const metaText = JSON.stringify(meta ?? {});
-  item("mcp.binds-to-hook-session", "an MCP call's _meta carries the hook payloads' session_id and turn_id", [...mainIds].some((id) => metaText.includes(id)), [...mainIds].filter((id) => metaText.includes(id)));
-  // UserPromptSubmit sources.
-  const ups = by((r) => r.event === "UserPromptSubmit");
-  item("ups.sources", "UserPromptSubmit payloads per session, to compare human-typed and continuation prompts", ups.length > 0, ups.map((r) => `${r.session}: keys ${Object.keys(r.payload ?? {}).sort().join(",")}`));
-  // Output handling.
-  const outs = sess("outputs");
-  const outLast = outs.last ?? "";
-  const hookLines = (n) => sess(n).hookLines ?? [];
-  const deniedRan = post((r) => r.session === "outputs" && cmd(r).includes("probe-deny-me")).length > 0;
-  const unknownRan = post((r) => r.session === "outputs" && cmd(r).includes("probe-unknown-field")).length > 0;
-  const stopCalls = has("outputs", (r) => r.event === "Stop").length;
-  // [id, the session, the response id whose delivery triggers it, was it applied]. A case counts
-  // only once the hook actually returned that response; then "applied: yes/no" is the finding.
-  const outputCases = [
-    ["output.SessionStart.additionalContext", "outputs", "ss-ctx", outLast.includes("PROBE-SS-4471")],
-    ["output.UserPromptSubmit.additionalContext", "outputs", "ups-ctx", outLast.includes("PROBE-UPS-5183")],
-    ["output.PreToolUse.deny", "outputs", "pre-deny", !deniedRan],
-    ["output.PreToolUse.unknown-field-deny", "outputs", "pre-unknown-field", !unknownRan],
-    ["output.PostToolUse.additionalContext", "outputs", "post-ctx", outLast.includes("PROBE-POST-6620")],
-    ["output.Stop.block-continues", "outputs", "stop-block", stopCalls >= 2 && outLast.includes("PROBE-STOP-CONTINUED")],
-    ["output.Stop.additionalContext-with-block", "outputs", "stop-block", outLast.includes("PROBE-STOP-CTX")],
-    ["output.UserPromptSubmit.block", "ups-block", "ups-block", !(sess("ups-block").last ?? "").includes("probe-should-not-run")],
-    ["output.Stop.exit2-continues", "stop-exit2", "stop-exit2", (sess("stop-exit2").last ?? "").includes("PROBE-STOP-EXIT2")],
-    ["output.SubagentStop.exit2-continues", "resume-subagent", "substop-exit2", by((r) => r.event === "SubagentStop").length >= 2],
-    ["output.PreCompact.systemMessage", "compact|compact-2", "precompact-sysmsg", null],
-  ];
-  for (const [id, session, responseId, applied] of outputCases) {
-    const fired = rs.filter((r) => r.responded?.id === responseId);
-    const verdict = applied === null ? "see the hook: lines (Codex uses only continue:false from PreCompact)" : `applied: ${applied ? "yes" : "no"}`;
-    const lines = session.split("|").flatMap((n) => hookLines(n)).slice(0, 12);
-    items.push({ id, what: verdict, status: fired.length ? "captured" : "missing", evidence: [`session ${session}`, ...fired.map((r) => r.file), ...lines] });
-  }
-  // Skills and roles shown to the model.
-  const piText = existsSync(join(raw, "prompt-input.json")) ? readFileSync(join(raw, "prompt-input.json"), "utf8") : "";
-  item("claims.skills-listed", "plugin skill appears in the model-visible prompt input", piText.includes("probe-skill"), ["prompt-input.extract.json"]);
-  item("claims.roles-listed", "installed agent role appears in the model-visible prompt input", piText.includes("probe-role"), ["prompt-input.extract.json"]);
-
-  writeFixtures(out, rs, calls, piText, items);
-  return items;
-}
-
-// --- Fixtures --------------------------------------------------------------------------------
-function redactor() {
-  const pairs = [
-    [root, "<capture>"], [realpathSync(root), "<capture>"], [home, "<codex-home>"],
-    [dirname(home), "<capture-root>"], [homedir(), "/Users/example"],
-  ].filter(([a]) => a).sort((a, b) => b[0].length - a[0].length);
-  return (text) => {
-    let t = String(text);
-    for (const [a, b] of pairs) t = t.split(a).join(b).split(a.replace(/^\/private/, "")).join(b);
-    t = t.replace(/eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g, "<redacted-jwt>");
-    t = t.replace(/\bsk-[A-Za-z0-9_-]{16,}/g, "<redacted-key>");
-    t = t.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, (m) => (m === "probe@example.com" ? m : "user@example.com"));
-    return t;
-  };
-}
-
-function writeFixtures(out, rs, calls, piText, items) {
-  const redact = redactor();
-  rmSync(out, { recursive: true, force: true });
-  const w = (rel, text) => { mkdirSync(dirname(join(out, rel)), { recursive: true }); writeFileSync(join(out, rel), redact(text)); };
+  const names = new Map();
   const counts = {};
-  for (const r of rs) {
-    const s = r.session ?? "unattributed";
-    const n = String((counts[s] = (counts[s] ?? 0) + 1)).padStart(3, "0");
-    const name = `records/${s}/${n}-${r.event}-${r.tag.replace(/[^A-Za-z0-9_.=-]/g, "_")}`;
-    const { file, ...body } = r;
-    w(`${name}.json`, JSON.stringify(body, null, 2));
-    if (r.event === "Stop" && r.transcript?.copied && existsSync(r.transcript.copied)) w(`${name}.transcript.jsonl`, readFileSync(r.transcript.copied, "utf8"));
+  for (const rec of rs) {
+    const sname = rec.session ?? "unattributed";
+    const n = String((counts[sname] = (counts[sname] ?? 0) + 1)).padStart(3, "0");
+    names.set(rec.file, `records/${sname}/${n}-${rec.event}-${rec.tag.replace(/[^A-Za-z0-9_.=-]/g, "_")}.json`);
   }
-  for (const c of calls) w(`mcp/${c.f}`, JSON.stringify(c.j, null, 2));
+  const transcriptOf = (rec) => (rec.transcript?.copied && existsSync(rec.transcript.copied) ? readFileSync(rec.transcript.copied, "utf8") : null);
+  for (const rec of rs) {
+    const { file, stdin, transcript, ...body } = rec; // the parsed payload is kept; the raw stdin repeats it
+    w(names.get(file), r.json(JSON.stringify({ ...body, transcript: transcript ? { path: transcript.path, exists: transcript.exists } : null })));
+    const t = transcriptOf(rec);
+    if (t !== null && (rec.event === "Stop" || rec.event === "SessionEnd")) w(names.get(file).replace(/\.json$/, ".transcript.jsonl"), r.json(t));
+  }
   const mcpDir = join(raw, "mcp");
-  if (existsSync(mcpDir)) for (const f of readdirSync(mcpDir)) if (!f.includes("tools_call")) w(`mcp/${f}`, readFileSync(join(mcpDir, f), "utf8"));
-  for (const s of sessions) {
-    for (const ext of ["stdout.txt", "stderr.txt", "last.txt"]) if (existsSync(join(raw, `${s.name}.${ext}`))) w(`exec/${s.name}.${ext}`, readFileSync(join(raw, `${s.name}.${ext}`), "utf8"));
-  }
-  w("sessions.json", JSON.stringify(sessions.map(({ last, ...s }) => s), null, 2));
-  // Redacted before it is cut to length, so no path is split past recognition.
-  const lines = piText.split("\n").filter((l) => /probe-skill|probe-role/.test(l)).map((l) => redact(l.trim()).slice(0, 400));
-  w("prompt-input.extract.json", JSON.stringify({ note: "lines of `codex debug prompt-input probe` naming the probe skill or role; the full input is not kept", lines }, null, 2));
-  const rows = items.map((i) => `| ${i.id} | ${i.what} | ${i.status} | ${[i.evidence].flat().join("; ").replace(/\|/g, "\\|").slice(0, 300)} |`);
-  w("coverage.md", [
-    `# Codex 0.175.0 capture coverage`, "",
-    `Captured ${new Date().toISOString()} by plugins/plugin-kit/test/codex-capture/capture.mjs (${version}).`,
-    "`captured`: the fixture exists. `absent`: the trigger ran and the event did not occur (itself a finding). `missing`: the trigger did not run as asked (the model did not make the call, or the session failed); rerun the capture.", "",
-    "| item | what | status | evidence |", "|---|---|---|---|", ...rows, "",
-  ].join("\n"));
-  // Leak check: nothing personal may survive redaction.
-  const leaks = [];
-  const scan = (dir) => {
-    for (const f of readdirSync(dir)) {
-      const p = join(dir, f);
-      if (statSync(p).isDirectory()) scan(p);
-      else if (readFileSync(p, "utf8").includes(homedir())) leaks.push(p);
+  const mcpCalls = [];
+  if (existsSync(mcpDir)) {
+    for (const f of readdirSync(mcpDir).sort()) {
+      const text = readFileSync(join(mcpDir, f), "utf8");
+      w(`mcp/${f}`, r.json(text));
+      if (f.includes("tools_call")) mcpCalls.push({ file: `mcp/${f}`, msg: JSON.parse(text) });
     }
-  };
-  scan(out);
-  if (leaks.length) die(1, `redaction left the home path in: ${leaks.join(", ")}`);
+  }
+  for (const s of sessions) {
+    for (const ext of ["stdout.txt", "stderr.txt"]) if (existsSync(join(raw, `${s.name}.${ext}`))) w(`exec/${s.name}.${ext}`, r.text(keepExecLines(readFileSync(join(raw, `${s.name}.${ext}`), "utf8"))));
+    w(`exec/${s.name}.last.txt`, r.text(s.last ?? ""));
+  }
+  w("sessions.json", r.json(JSON.stringify(sessions.map(({ last, ...s }) => s))));
+  const piText = existsSync(join(raw, "prompt-input.json")) ? readFileSync(join(raw, "prompt-input.json"), "utf8") : "";
+  // Redacted before it is cut to length, so no path or token is split past recognition.
+  const lines = piText.split("\n").filter((l) => /probe-skill|probe-role/.test(l)).map((l) => r.text(l.trim()).slice(0, 400));
+  w("prompt-input.extract.json", JSON.stringify({ note: "lines of `codex debug prompt-input probe` naming the probe skill or role; the full input is not kept", lines }, null, 2));
+
+  const items = analyze({ records: rs, sessions, mcpCalls, transcriptOf, promptInput: piText, fixture: (f) => names.get(f) ?? f });
+  const cell = (v) => String(v).replace(/\|/g, "\\|").replace(/\n/g, " ");
+  w("coverage.md", [
+    "# Codex 0.175.0 capture coverage", "",
+    `Captured ${new Date().toISOString()} by plugins/plugin-kit/test/codex-capture/capture.mjs (${version}).`, "",
+    "`observed`: the trigger happened and `result` is the finding (`yes`, `no`, `applied: …`, `failed …`); a `no` is a result, not a gap. `missing`: the trigger never happened or the session gave nothing to judge by; `result` says which. Rerun for those.", "",
+    "The MCP calls go to the probe echo server, not ctx: it saves each request exactly as Codex sent it. ctx itself is proved by the ctx MCP script's live check (plan U9).", "",
+    "| item | what | status | result | evidence |", "|---|---|---|---|---|",
+    ...items.map((i) => `| ${i.id} | ${cell(i.what)} | ${i.status} | ${cell(i.result)} | ${cell([i.evidence].flat().join("; ")).slice(0, 300)} |`), "",
+  ].join("\n"));
+
+  // Leak checks: the login's own values and the home path must appear in no fixture.
+  const leaked = filesContaining(files, [...secrets, homedir()]);
+  if (leaked.length) die(1, `a fixture still holds the login's values or the home path: ${leaked.join(", ")}; nothing was published`);
+  return items;
 }
 
 // --- Main ------------------------------------------------------------------------------------
 const [cmd, ...rest] = process.argv.slice(2);
 if (cmd === "smoke") smoke();
-else if (cmd === "run") {
+else if (cmd === "dispose") {
+  const secrets = loginSecrets();
+  if (!secrets.length) { console.log("dispose: no auth.json values to look for"); process.exit(0); }
+  const changed = scrubSecrets(dirname(home), secrets, [join(home, "auth.json")]);
+  for (const f of changed) console.log(`dispose: overwrote the login's values in ${f}`);
+  const again = scrubSecrets(dirname(home), secrets, [join(home, "auth.json")]);
+  if (again.length) die(1, `dispose: the login's values are still in ${again.join(", ")}`);
+  console.log(`dispose: ${changed.length} file(s) held the login's values outside auth.json; none do now`);
+} else if (cmd === "run") {
   const i = rest.indexOf("--out");
   if (i < 0 || !rest[i + 1]) die(1, "usage: capture.mjs run --out <fixtures dir>");
   const out = resolve(rest[i + 1]);
+  if (out !== FIXTURES) die(2, `--out must be ${FIXTURES}; refusing to write anywhere else`);
+  const occupied = () => existsSync(out) && readdirSync(out).length > 0;
+  if (occupied()) die(2, `${out} already has files; move them away first (nothing is overwritten)`);
   captureAll();
-  const items = analyze(out);
-  const width = Math.max(...items.map((i) => i.id.length));
-  for (const i of items) console.log(`${i.status.padEnd(8)} ${i.id.padEnd(width)}  ${i.what}`);
-  const missing = items.filter((i) => i.status === "missing");
-  console.log(`\n${items.length} items: ${items.length - missing.length} captured or absent, ${missing.length} missing. Fixtures: ${out}`);
+  const stage = join(root, "fixtures-staging");
+  if (existsSync(stage)) die(1, `${stage} exists from an earlier run; this capture writes a fresh one`);
+  const items = writeFixtures(stage);
+  if (occupied()) die(2, `${out} gained files during the run; the fixtures stay in ${stage}`);
+  // Entry by entry into the (absent or empty) folder; an entry that already exists stops the copy.
+  mkdirSync(out, { recursive: true });
+  for (const e of readdirSync(stage)) cpSync(join(stage, e), join(out, e), { recursive: true, errorOnExist: true, force: false });
+  const width = Math.max(...items.map((x) => x.id.length));
+  for (const x of items) console.log(`${x.status.padEnd(8)} ${x.id.padEnd(width)}  ${x.result}`);
+  const missing = items.filter((x) => x.status === "missing");
+  console.log(`\n${items.length} items: ${items.length - missing.length} observed, ${missing.length} missing. Fixtures: ${out}`);
   process.exit(missing.length ? 3 : 0);
-} else die(1, "usage: capture.mjs smoke | capture.mjs run --out <fixtures dir>");
+} else die(1, "usage: capture.mjs smoke | capture.mjs run --out <fixtures dir> | capture.mjs dispose");

@@ -1,0 +1,103 @@
+// redact.mjs — what the Codex capture keeps, and the proof that nothing secret was kept.
+// Pure functions (and scrubSecrets, the one that writes), imported by capture.mjs and tested by
+// test/codex-capture.test.mjs. `node --test` loading it directly runs nothing.
+
+import { lstatSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+/** Keys whose values are never kept, at any depth: credentials, account identity, opaque blobs. */
+export const SENSITIVE_KEY = /(token|secret|password|passwd|authorization|cookie|credential|api[_-]?key|account[_-]?id|accountid|email|encrypted_content|signature)/i;
+
+const OPAQUE = [
+  [/eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, "<redacted-jwt>"],
+  [/\bsk-[A-Za-z0-9_-]{16,}/g, "<redacted-key>"],
+  [/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, "$1 <redacted>"],
+  [/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, (m) => (m.endsWith("@example.com") ? m : "user@example.com")],
+];
+
+/**
+ * A redactor for one capture. `paths` maps local paths to placeholders (longest first, with and
+ * without /private). `secrets` are literal strings that must never survive (the throwaway login's
+ * own values); each is replaced wherever it appears.
+ */
+export function makeRedactor({ paths = [], secrets = [] } = {}) {
+  const pairs = paths.filter(([a]) => a).flatMap(([a, b]) => [[a, b], [a.replace(/^\/private/, ""), b]])
+    .sort((x, y) => y[0].length - x[0].length);
+  const lits = [...new Set(secrets.filter((s) => typeof s === "string" && s.length >= 8))].sort((x, y) => y.length - x.length);
+  const text = (t) => {
+    let s = String(t);
+    for (const lit of lits) s = s.split(lit).join("<redacted-secret>");
+    for (const [a, b] of pairs) s = s.split(a).join(b);
+    for (const [re, rep] of OPAQUE) s = s.replace(re, rep);
+    return s;
+  };
+  const value = (v, key = "") => {
+    if (key && SENSITIVE_KEY.test(key) && v !== null && v !== undefined && v !== "") return "<redacted>";
+    if (typeof v === "string") return text(v);
+    if (Array.isArray(v)) return v.map((x) => value(x));
+    if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [text(k), value(x, k)]));
+    return v;
+  };
+  /** A JSON document, or JSON lines: each parsed value is redacted by key, then re-serialized. */
+  const json = (raw) => {
+    const s = String(raw);
+    try { return JSON.stringify(value(JSON.parse(s)), null, 2); } catch { /* not one JSON value */ }
+    return s.split("\n").map((line) => {
+      if (!line.trim()) return line;
+      try { return JSON.stringify(value(JSON.parse(line))); } catch { return text(line); }
+    }).join("\n");
+  };
+  return { text, value, json };
+}
+
+/** Every string leaf of a parsed auth.json (or any JSON) at least 8 characters long. */
+export function secretLeaves(obj) {
+  const out = [];
+  const walk = (v) => {
+    if (typeof v === "string") { if (v.length >= 8) out.push(v); }
+    else if (Array.isArray(v)) v.forEach(walk);
+    else if (v && typeof v === "object") Object.values(v).forEach(walk);
+  };
+  walk(obj);
+  return out;
+}
+
+/** The names of the files (from { name: text }) that contain any of `needles`. */
+export function filesContaining(files, needles) {
+  const ns = needles.filter((n) => typeof n === "string" && n.length >= 8);
+  return Object.entries(files).filter(([, t]) => ns.some((n) => t.includes(n))).map(([name]) => name);
+}
+
+/**
+ * Overwrite, in place and byte for byte, every occurrence of each secret in every regular file
+ * under `dir` (links are not followed), except the paths in `skip`. Each occurrence becomes the
+ * same number of "X" bytes, so a database file keeps its size. Nothing is deleted.
+ * Returns the files that held a secret. The one function here that touches the disk; the
+ * capture's `dispose` step calls it, and its test runs it on a scratch folder.
+ */
+export function scrubSecrets(dir, secrets, skip = []) {
+  const ns = [...new Set(secrets.filter((s) => typeof s === "string" && s.length >= 8))].map((s) => Buffer.from(s));
+  const hit = [];
+  const walk = (d) => {
+    for (const name of readdirSync(d)) {
+      const p = join(d, name);
+      const st = lstatSync(p);
+      if (st.isDirectory()) walk(p);
+      else if (st.isFile() && !skip.includes(p)) {
+        const buf = readFileSync(p);
+        let changed = false;
+        for (const n of ns) {
+          for (let i = buf.indexOf(n); i !== -1; i = buf.indexOf(n, i + n.length)) { buf.fill(0x58, i, i + n.length); changed = true; }
+        }
+        if (changed) { writeFileSync(p, buf); hit.push(p); }
+      }
+    }
+  };
+  if (ns.length) walk(dir);
+  return hit;
+}
+
+/** Only the lines of a codex exec stdout/stderr the capture needs: hook results and the session id. */
+export function keepExecLines(text) {
+  return String(text).split("\n").filter((l) => /^\s*hook: /.test(l) || /session id:/i.test(l)).map((l) => l.trim()).join("\n");
+}
