@@ -108,3 +108,20 @@ test("a repository config cannot authorize a Band owner waiver", () => {
   submit(b, fixture("idle-human"));
   unchanged(b);
 });
+
+test("a Band-escaped placeholder reason is refused just like a terminal placeholder", () => {
+  const b = repo({ bandOwnerIds: [OWNER] });
+  const terminal = submit(b, 'review waive "<their reason>"');
+  assert.match(terminal?.systemMessage ?? "", /not the placeholder/);
+  unchanged(b);
+  const transported = submit(b, body(fixture("idle-human"), '@x/y review waive "&lt;their reason>"'));
+  assert.match(transported?.systemMessage ?? "", /not the placeholder/);
+  unchanged(b);
+});
+
+test("a Band-escaped literal less-than in a reason is saved exactly once decoded", () => {
+  const b = repo({ bandOwnerIds: [OWNER] });
+  const result = submit(b, body(fixture("idle-human"), '@x/y review waive "risk < 5 and literal &lt; stays literal"'.replaceAll("&", "&amp;").replaceAll("<", "&lt;")));
+  assert.match(result?.systemMessage ?? "", /waived the review gate for/);
+  assert.deepEqual(reviewRows(b).map(({ verdict, reason }) => ({ verdict, reason })), [{ verdict: "waived", reason: "risk < 5 and literal &lt; stays literal" }]);
+});
