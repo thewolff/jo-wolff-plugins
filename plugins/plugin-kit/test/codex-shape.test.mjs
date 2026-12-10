@@ -121,6 +121,16 @@ test("codex-shape rule 4: a Codex-only hooks file that drifts from hooks.json fa
   ]);
 });
 
+test("codex-shape rule 4: a Codex-only hooks file whose hooks/hooks.json is missing fails (R4)", () => {
+  const dir = plugin({
+    ".codex-plugin/plugin.json": { name: "p", hooks: "./hooks/hooks.codex.json" },
+    "hooks/hooks.codex.json": { hooks: { Stop: [{ hooks: [cmd("stop.mjs")] }] } },
+  });
+  assert.deepEqual(checkCodexShape(dir).failures, [
+    "hooks/hooks.codex.json: is a Codex-only copy of hooks/hooks.json, which is missing; Claude Code would load no hooks and no mods",
+  ]);
+});
+
 test("codex-shape: without .codex-plugin, a .claude-plugin manifest with no hooks entry loads hooks/hooks.json", () => {
   const dir = plugin({ ".claude-plugin/plugin.json": { name: "p" }, "hooks/hooks.json": { hooks: {} } });
   assert.deepEqual(codexHooksFiles(dir), { manifest: ".claude-plugin/plugin.json", files: ["hooks/hooks.json"], failures: [] });

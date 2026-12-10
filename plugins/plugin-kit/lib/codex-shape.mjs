@@ -158,7 +158,13 @@ export function checkCodexShape(dir) {
     }
     checkFile(rel, read.value, failures, warnings);
     // Rule 4: a Codex-only file is hooks.json with only the top-level keys Codex rejects removed.
-    if (rel === DEFAULT_HOOKS || !existsSync(join(dir, DEFAULT_HOOKS))) continue;
+    if (rel === DEFAULT_HOOKS) continue;
+    // A Codex-only file exists only to mirror hooks/hooks.json, so a missing source is a failure,
+    // never a skip: without it Claude Code loads none of the plugin's hooks or mods.
+    if (!existsSync(join(dir, DEFAULT_HOOKS))) {
+      failures.push(`${rel}: is a Codex-only copy of ${DEFAULT_HOOKS}, which is missing; Claude Code would load no hooks and no mods`);
+      continue;
+    }
     const claude = readJson(join(dir, DEFAULT_HOOKS));
     if (claude.error) {
       failures.push(`${DEFAULT_HOOKS}: not JSON (${claude.error}); cannot compare ${rel} with it`);
