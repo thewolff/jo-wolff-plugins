@@ -62,20 +62,38 @@ const IGNORED_KEY_REASON = {
   if: "Codex ignores `if`, so the handler would run on every match, not only the ones the condition selects",
 };
 
-// Codex reads timeout as u64 and additionalContextLimit as usize (64-bit here): anything larger
-// fails the parse. JSON numbers are doubles, so this bound is the nearest double, 2^64.
-const U64_MAX = 2 ** 64 - 1;
+// Codex reads timeout as u64 and additionalContextLimit as usize (64-bit here). A JSON number
+// read into a double cannot tell 2^64 - 1 from 2^64, so every number keeps its source text
+// (JSON.parse's reviver context, Node 21+) and unsigned fields are judged on those exact digits:
+// an integer literal no larger than U64_MAX. A fraction or exponent (5.0, 1e3) fails because
+// serde_json, Codex's JSON reader, is documented to read such a literal as a float, which a u64
+// field rejects; that rests on serde_json's documentation, not on a run of Codex.
+// Without the source text (an older Node), the check falls back to the strict bound: any value
+// that reads as 2^64 or more fails, the exact maximum included. A false alarm, never a false pass.
+const U64_MAX = 2n ** 64n - 1n;
+export class RawNumber {
+  constructor(value, source) { this.value = value; this.source = source; }
+}
+/** Why `v` is not a valid u64 field value, or null when it is. */
+export function uintProblem(v) {
+  if (!(v instanceof RawNumber)) return "not a non-negative integer";
+  if (typeof v.source !== "string") {
+    return Number.isInteger(v.value) && v.value >= 0 && v.value < 2 ** 64 ? null : "not a non-negative integer below 2^64 (the source digits were not available, so the exact maximum is refused too)";
+  }
+  if (!/^-?[0-9]+$/.test(v.source)) return "not a non-negative integer literal: serde_json is documented (not run here) to read a fraction or exponent as a float, which this u64 field rejects";
+  return /^(0|[1-9][0-9]*)$/.test(v.source) && BigInt(v.source) <= U64_MAX ? null : "not a non-negative integer of at most 18446744073709551615";
+}
 
 const isType = (value, type) =>
-  Array.isArray(type) ? type.includes(value) : type === "uint" ? Number.isInteger(value) && value >= 0 && value <= U64_MAX : typeof value === type;
+  Array.isArray(type) ? type.includes(value) : type === "uint" ? uintProblem(value) === null : typeof value === type;
 const typeName = (type) =>
   Array.isArray(type) ? `one of ${type.map((t) => JSON.stringify(t)).join(", ")}` : type === "uint" ? "a non-negative integer of at most 18446744073709551615" : `a ${type}`;
 
-const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v) && !(v instanceof RawNumber);
 
 function readJson(path) {
   try {
-    return { value: JSON.parse(readFileSync(path, "utf8")) };
+    return { value: JSON.parse(readFileSync(path, "utf8"), (_k, v, ctx) => (typeof v === "number" ? new RawNumber(v, ctx?.source) : v)) };
   } catch (e) {
     return { error: e.message };
   }
@@ -118,7 +136,7 @@ function checkHandler(at, h, failures) {
     const type = COMMAND_FIELDS[key];
     if (!type) failures.push(`${at}: key ${JSON.stringify(key)}: ${IGNORED_KEY_REASON[key] ?? "not a Codex command-handler field, so Codex ignores it"}`);
     // Option<…> fields accept null; `async` (a bool with a default) and `command` do not.
-    else if (key !== "command" && !(value === null && NULLABLE.has(key)) && !isType(value, type)) failures.push(`${at}.${key}: not ${typeName(type)}; Codex drops the whole file`);
+    else if (key !== "command" && !(value === null && NULLABLE.has(key)) && !isType(value, type)) failures.push(`${at}.${key}: ${type === "uint" ? uintProblem(value) : `not ${typeName(type)}`}; Codex drops the whole file`);
   }
 }
 

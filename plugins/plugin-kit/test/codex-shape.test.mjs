@@ -11,7 +11,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CODEX_EVENTS, checkCodexShape, codexHooksFiles } from "../lib/codex-shape.mjs";
+import { CODEX_EVENTS, RawNumber, checkCodexShape, codexHooksFiles, uintProblem } from "../lib/codex-shape.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FIXTURES = join(HERE, "fixtures", "codex-shape");
@@ -85,7 +85,7 @@ test("codex-shape rule 3: unknown keys, a non-command type, a missing command an
     'hooks/hooks.json: hooks.Stop[0].hooks[0]: key "shell": not a Codex command-handler field, so Codex ignores it',
     'hooks/hooks.json: hooks.Stop[0].hooks[1]: type "prompt"; this check accepts command handlers only',
     "hooks/hooks.json: hooks.Stop[0].hooks[2]: command is missing or not a non-empty string; Codex drops the whole file",
-    "hooks/hooks.json: hooks.Stop[0].hooks[3].timeout: not a non-negative integer of at most 18446744073709551615; Codex drops the whole file",
+    "hooks/hooks.json: hooks.Stop[0].hooks[3].timeout: not a non-negative integer literal: serde_json is documented (not run here) to read a fraction or exponent as a float, which this u64 field rejects; Codex drops the whole file",
     "hooks/hooks.json: hooks.Stop[0].hooks[3].async: not a boolean; Codex drops the whole file",
     "hooks/hooks.json: hooks.Stop[1].matcher: not a string; Codex drops the whole file",
   ]);
@@ -190,8 +190,28 @@ test("codex-shape (R14): fields are judged as Codex's deserializer reads them", 
 
 test("codex-shape (R14 boundary): timeout and additionalContextLimit must fit Codex's unsigned 64-bit field", () => {
   const fails = (h) => checkCodexShape(plugin({ "hooks/hooks.json": { hooks: { Stop: [{ hooks: [{ ...cmd("s.mjs"), ...h }] }] } } })).failures;
-  assert.match(fails({ timeout: 1e21 })[0], /timeout: not a non-negative integer of at most 18446744073709551615/);
+  // JSON.stringify writes 1e21 as the literal 1e+21, an exponent.
+  assert.match(fails({ timeout: 1e21 })[0], /timeout: not a non-negative integer literal/);
   assert.match(fails({ additionalContextLimit: 1e21 })[0], /additionalContextLimit: not a non-negative integer/);
   assert.deepEqual(fails({ timeout: Number.MAX_SAFE_INTEGER }), []);
   assert.deepEqual(fails({ timeout: 0 }), []);
+});
+
+test("codex-shape (R14 boundary): the exact u64 maximum passes and the next integer fails, read from the raw JSON digits", () => {
+  const raw = (field, literal) => `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"node s.mjs","${field}":${literal}}]}]}}`;
+  for (const field of ["timeout", "additionalContextLimit"]) {
+    assert.deepEqual(checkCodexShape(plugin({ "hooks/hooks.json": raw(field, "18446744073709551615") })).failures, [], `${field} max`);
+    assert.match(checkCodexShape(plugin({ "hooks/hooks.json": raw(field, "18446744073709551616") })).failures[0], new RegExp(`${field}: not a non-negative integer`), `${field} max+1`);
+    // serde_json reads a literal with a fraction or exponent as a float, which a u64 field rejects.
+    assert.match(checkCodexShape(plugin({ "hooks/hooks.json": raw(field, "5.0") })).failures[0], new RegExp(`${field}: not a non-negative integer literal: serde_json is documented \\(not run here\\)`), `${field} 5.0`);
+    assert.deepEqual(checkCodexShape(plugin({ "hooks/hooks.json": raw(field, "5") })).failures, [], `${field} 5`);
+  }
+});
+
+test("codex-shape (R14 fallback): without the source digits the bound is strict, so 2^64 and the exact maximum fail and MAX_SAFE_INTEGER passes", () => {
+  assert.match(uintProblem(new RawNumber(2 ** 64, undefined)), /below 2\^64 \(the source digits were not available/);
+  assert.match(uintProblem(new RawNumber(18446744073709551615, undefined)), /below 2\^64/);
+  assert.equal(uintProblem(new RawNumber(Number.MAX_SAFE_INTEGER, undefined)), null);
+  assert.equal(uintProblem(new RawNumber(0, undefined)), null);
+  assert.equal(uintProblem(new RawNumber(18446744073709551615, "18446744073709551615")), null);
 });
