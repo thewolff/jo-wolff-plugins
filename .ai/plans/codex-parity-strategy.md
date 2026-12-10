@@ -1,7 +1,7 @@
 # Plan: run Jo's jo-wolff-plugins, hooks and MCP servers in Codex
 
 Shared task #1 in the Band room. Branch `codex-parity-strategy`, cut from `origin/main` at `2b9522d`.
-Author: Plan Author. Status: v2, applies the manager's scope ruling on R1; reviewer findings R2–R5 not yet received.
+Author: Plan Author. Status: v3 — applies the R1 ruling (v2) and the Plan Reviewer's R2–R5 (v3). Lines changed in v3 are marked (v3, Rn).
 
 All Codex behaviour below is for **codex-cli 0.159.3**, the version installed on this machine (`codex --version`). The source receipts refer to `openai/codex` at tag `rust-v0.159.3`, sparse-cloned to `/tmp/codexsrc/codex` during research (commit `01fc69f4`); paths below are relative to `codex-rs/` in that clone. The published docs describe 0.175 and differ in places. Where they differ, this plan follows the source.
 
@@ -36,7 +36,7 @@ DW1–DW3 are proposed and have not been confirmed by the manager. D3 and D9 exp
 - **F2. Jo's premise is mostly a missing install, not a missing capability.**
   - `~/.codex/config.toml` has no `jo-wolff-plugins` marketplace and no `@jo-wolff-plugins` plugin entry. `codex plugin marketplace list` shows only `openai-bundled`, `contextpress` and `openai-curated`.
   - Hooks are on (`[features] hooks = true`) and do run: `~/.codex/logs_2.sqlite` has `hook/completed` events from 2026-12-09.
-  - Codex already has three of Jo's four Claude user-scope MCP servers. `~/.claude.json` `mcpServers` has `newdle-mastra`, `linear`, `ctx` and `rea`; `~/.codex/config.toml` has `[mcp_servers.newdle-mastra]`, `[mcp_servers.linear]` and `[mcp_servers.rea]`. **Only `ctx` is missing.**
+  - Codex already has three of Jo's four Claude user-scope MCP servers. `~/.claude.json` `mcpServers` has `newdle-mastra`, `linear`, `ctx` and `rea`; `~/.codex/config.toml` has `[mcp_servers.newdle-mastra]`, `[mcp_servers.linear]` and `[mcp_servers.rea]`. **Only `ctx` is missing.** (v3, R3: this is configuration presence, not proof that any of the three answers a call; U9 proves availability.)
 
 - **F3. Installed as they are, two plugins get no hooks in Codex at all.**
   - Codex's hooks-file type allows only `description` and `hooks` at the top level and rejects anything else (`#[serde(deny_unknown_fields)]` on `HooksFile`, `config/src/hook_config.rs:11-17`). A parse failure drops the whole file with a warning (`hooks/src/engine/discovery.rs:359-367`; the plugin path parses the same type, `core-plugins/src/loader.rs:1265`).
@@ -142,6 +142,8 @@ Each item is a place where Codex parity would be partial. Accepting any of them 
 | G6 | ledger mod (`modules`, `plugins/ledger/hooks/hooks.json:2`) | The ledger pane. | Accept. The CLI and hooks still carry. |
 | G7 | delegation and plugin-kit agents (U7) | Per-agent model pinning. Agents inherit Codex's default model. | Accept. Claude model names mean nothing to Codex. |
 | G8 | Any Stop check that needs more than the last message | Checks over earlier turns. Codex hands `last_assistant_message`; whether its `transcript_path` is readable is unverified. | Decide after U1. If the transcript is readable, there is no gap. |
+| G10 (v3, R2) | paired-coding session binding | If U1 finds no MCP request context tying a call to the hook session, `pair_start` cannot bind and paired-coding cannot run on Codex at all. | Decide after U1. If it is absent, hold paired-coding back from Codex rather than weaken the binding. |
+| G11 (v3, R2) | paired-coding human-prompt trust | If U1 finds no way to tell a human-typed prompt apart, agreement and stop cannot be trusted. | Decide after U1. If it is absent, hold paired-coding back; do not treat every prompt as human. |
 | G9 | Hooks before Jo trusts them | Nothing runs until Jo trusts each hook in `/hooks` (`hooks/src/engine/discovery.rs:794-811`), and again after any hook file changes its hash. | Accept. This is Codex's security model, not a choice this plan makes. Stated so Jo is not surprised. |
 
 ## Decisions
@@ -155,8 +157,9 @@ Each item is a place where Codex parity would be partial. Accepting any of them 
 | D5 | **A Codex-only hooks file only where Claude's cannot load.** brb and ledger get a `.codex-plugin/plugin.json` whose `hooks` entry points at `hooks/hooks.codex.json`. Every other plugin keeps one `hooks.json`. | settled (by code) | Codex prefers `.codex-plugin/plugin.json` to `.claude-plugin/plugin.json` (`exec-server-protocol/src/protocol.rs:49-53`) and honours a `hooks` override in it (hooks docs). Claude Code never reads `.codex-plugin/`. The `modules` key cannot be removed, because it is how Claude Code registers the mods. |
 | D6 | **ledger's `command` + `args` handlers become single command strings.** | settled (repo convention) | The other 13 plugins use the string form (F4). Claude Code accepts both, so Claude behaviour is unchanged. |
 | D7 | **Target codex-cli 0.159.3.** | assumed | It is the installed version. `~/.codex/version.json` shows 0.174.0 available. If Jo upgrades, re-run the U1 probe and diff the captures. The docs list `PreModelRequest`/`PostModelRequest` events that 0.159.3 lacks. |
-| D8 | **What happens to `newdle@contextpress` in Codex when jo-wolff-plugins goes in?** | **unresolved, Jo's call** | Recommended: disable newdle in Codex, matching Claude Code. Blocks U10 only, not the build. |
+| D8 | **What happens to `newdle@contextpress` in Codex when jo-wolff-plugins goes in?** | **unresolved, Jo's call** | Recommended: disable newdle in Codex, matching Claude Code, once U10's author has listed what newdle provides that jo-wolff-plugins does not (its other skills, agents and hooks), so Jo decides with that list in front of them. Blocks U10 only, not the build. |
 | D9 | **Jo's tolerance for partial parity.** (v2, per the manager's ruling: a README line records a gap; it does not authorize it.) Each place Codex parity would be partial is listed in **Partial parity** (G1–G9), with what is lost and a recommendation. Each one stays open until Jo answers. | **unresolved, Jo's call, per gap** | Doesn't block U1–U7. It decides what U10 installs and what each README says. A gap Jo rejects becomes a unit or holds that plugin back from U10. |
+| D13 (v3, R4) | **Which source U10 installs from.** | recommended | Install from the GitHub marketplace only after Jo has merged the tested commit to `main` (merging is Jo's, always), pinned to that commit, and U10 verifies installed files against it. The alternative is a local marketplace pointing at a clean checkout of the tested commit, which needs no merge but stops receiving releases until it is re-pointed. If Jo wants Codex before merging, the local source is the fallback. |
 | D12 | **Settings hooks get a disposition each** (SH1–SH22 in **Settings hooks**). Proposed exclusions are recommendations to Jo and stay open. | directed (manager's ruling on R1) | — |
 | D10 | **The shared Codex-compat code is a module in `plugins/plugin-kit/lib/`, copied into each plugin that needs it.** | settled (repo convention) | plugin-kit "holds the shared libraries … the other plugins copy" (`.claude-plugin/marketplace.json`, plugin-kit entry). `hook-runner.mjs` is already distributed this way. |
 | D11 | **How the U1 probe gets a Codex session without touching Jo's `~/.codex`.** | **unresolved, manager's call** | A live hook needs an authenticated Codex turn. Installing a plugin and trusting its hooks writes to config. Options: Jo runs a handed-over probe script; or an isolated `CODEX_HOME` given a copy of Jo's auth, which is a credential copy needing approval. Recommended: a handed-over script Jo runs, matching how Jo already runs Band scripts. Blocks U1. |
@@ -167,120 +170,190 @@ Units are listed in build order. Each unit lists what changes, what proves it, a
 
 **Invariant for every unit:** Claude Code behaviour is unchanged. Each touched plugin's existing suite (`cd plugins/<p> && node --test`) passes on the same inputs with the same outputs. Codex-specific behaviour is selected only when the harness is detected as Codex, never by default. All hooks remain fail-open per `AGENTS.md` items 2 and 6.
 
+**Proof rule (v3, R3).** A plugin is proved per surface, never by one effect for the whole plugin. Its surfaces are each hook it registers, each skill, each agent, and each MCP server it ships. Every surface claimed for Codex gets its own distinguishing proof. A distinguishing proof is one that would fail if the surface were absent or wrong.
+
 ### U1. Capture what Codex 0.159.3 actually sends and accepts
 
 Blocked by D11. Measurement only; no product code.
 
-- **Changes:** a capture script beside the tests in `plugins/plugin-kit/test/codex-capture/`, run by hand and kept out of `node --test`, per `AGENTS.md` item 4. It also adds the saved fixtures under `plugins/plugin-kit/test/fixtures/codex-0.159.3/`.
-- **Proof:** fixtures exist for:
-  - SessionStart, UserPromptSubmit, Stop and SubagentStop
-  - PreToolUse and PostToolUse for a shell call, an `apply_patch` call and a `spawn_agent` call
-  - PreCompact
-  - the file at `transcript_path`, or its absence
-  - the env a plugin hook sees: `PLUGIN_ROOT`, `CLAUDE_PLUGIN_ROOT`, and whether `${CLAUDE_PLUGIN_ROOT}` inside a command string expanded
-  - for each output shape the plugins emit today (one per event), whether Codex applied it, ignored it or marked the run failed
+- **Changes:** a capture script beside the tests in `plugins/plugin-kit/test/codex-capture/`, run by hand and kept out of `node --test` (`AGENTS.md` item 4). It also adds saved fixtures under `plugins/plugin-kit/test/fixtures/codex-0.159.3/`.
+- **Proof:** fixtures exist for each item below.
+  - **Lifecycle events:** SessionStart for each source (`startup`, `resume`, `compact`), UserPromptSubmit, Stop, SubagentStop, SessionEnd.
+  - **Tool calls:** PreToolUse and PostToolUse for a shell call, an `apply_patch` call touching two files, a `spawn_agent` call, and an MCP tool call. Plus PostToolUse for a shell call that exits nonzero, which settles G2/G3.
+  - **(v3, R3) A full compact/restore cycle:** PreCompact input, what Codex does with the PreCompact output, then the `compact`-source SessionStart that follows.
+  - **(v3, R3) Transcript:** the file at `transcript_path`, or its absence. If present, one capture after a turn containing a shell call, a ctx MCP call and an assistant message, so tool-call records can be parsed from it.
+  - **Plugin env:** the env a plugin hook sees, namely `PLUGIN_ROOT`, `CLAUDE_PLUGIN_ROOT`, and whether `${CLAUDE_PLUGIN_ROOT}` in a command string expanded. The source runs commands through a shell (`hooks/src/engine/command_runner.rs:384`, `build_command`), so expansion is expected; the capture confirms it.
+  - **Output handling:** for each output shape the plugins emit today (one per event), whether Codex applied it, ignored it, or marked the run failed.
+  - **(v3, R2) MCP request context for paired-coding:**
+    - What `_meta` (or any other request context) a Codex MCP tool call carries to the server.
+    - Whether any field ties an MCP call to the hook payloads' `session_id`/`turn_id`.
+    - What Codex's UserPromptSubmit carries that distinguishes a human-typed prompt from an injected one.
+  - **(v3, D7) Docs-only claims:** each docs-only claim listed in Unverified gets a pass/fail capture: `Bash` matching, `apply_patch` matching `Edit`/`Write`, `spawn_agent` matching `Agent`, Stop `decision:"block"` continuing the turn, the `.codex-plugin` `hooks` override, and `/skills` and `/agents` listing plugin skills and installed roles.
 - **Must stay true:** Jo's `~/.codex` is byte-identical before and after, unless D11 rules otherwise. Repeated runs give the same captures apart from ids and timestamps.
+
+**Plan-repair gate (v3, R3).** U3–U7 rest on what U1 finds. If U1 shows any of the following, the implementer stops after U1 and reports to the manager, who decides whether to open the plan repair cycle. No unit after U2 starts on an assumption U1 contradicted.
+
+- `transcript_path` missing or unparseable for tool-call records. This affects U3's history accessor, U5 and G8.
+- No MCP request context usable for session binding. This affects U6b, which is then presented as gap G10 for Jo.
+- No way to tell a human prompt apart. This affects U6b's trust rule, which is G11.
+- `${CLAUDE_PLUGIN_ROOT}` not expanding. This affects every hooks file.
 
 ### U2. Make every plugin's hooks load in Codex
 
 - **Changes:**
   - ledger's handlers become single command strings (D6).
   - brb and ledger each get `.codex-plugin/plugin.json` and `hooks/hooks.codex.json`, which is their `hooks.json` minus `modules` (D5).
-  - plugin-kit gains a check that, for every plugin, the hooks file Codex will load passes Codex's shape: top-level keys ⊆ `{description, hooks}`, and handler keys ⊆ the command variant's fields from `config/src/hook_config.rs:160-180`.
-    - The check reports, as a warning, each event Codex lacks (F5).
-    - It fails when `hooks.codex.json` has drifted from `hooks.json` other than in the allowed differences.
+  - plugin-kit gains a Codex shape check over the hooks file Codex will load for each plugin. (v3, R5) It applies these rules, in order:
+    1. Top-level keys ⊆ `{description, hooks}`. Anything else **fails**, because Codex drops the whole file (F3).
+    2. An event Codex does not have (F5) is a **warning**, and its handlers are not validated further, because Codex never reads them. This is what keeps ctx-watch's `PostToolUseFailure` entry with `"if"` passing.
+    3. For an event Codex has, the rules are:
+       - handler keys ⊆ the command variant's fields (`config/src/hook_config.rs:160-180`), otherwise it **fails**
+       - an `args` key **fails**, because Codex would run the bare command (F4)
+       - an `if` key **fails**, because Codex would ignore the condition and run the handler on every match, which broadens its behaviour silently
+    4. `hooks.codex.json` drifting from `hooks.json` beyond the allowed differences **fails**.
   - plugin-kit's release-gate version match includes `.codex-plugin/plugin.json` where one exists.
-- **Proof:** the check passes for all 14 plugins and fails on a fixture carrying a top-level `modules` key. Claude Code still loads brb's and ledger's mods (existing e2e suites).
+- **Proof:**
+  - The check passes for all 14 plugins, with ctx-watch's retained `PostToolUseFailure`/`if` entry reported as a warning.
+  - It fails on three fixtures: a top-level `modules` key; `if` on a PostToolUse handler; `args` on a SessionStart handler.
+  - Claude Code still loads brb's and ledger's mods (existing e2e suites).
 - **Must stay true:**
   - Claude Code reads exactly the files it read before.
   - A plugin without `.codex-plugin/` is loaded by Codex from `.claude-plugin/`, unchanged.
 
 ### U3. Shared Codex-compat module
 
-Blocked by U1, because its shapes come from the fixtures.
+Blocked by U1 and its plan-repair gate.
 
-- **Changes:** `plugins/plugin-kit/lib/harness.mjs` (D10), which:
-  - detects Codex from a signal U1 shows to be present only in Codex, such as a payload field or an env var. Which signal is decided by U1's fixtures, not here.
-  - returns the file paths an `apply_patch` input touches
-  - returns the shell command from either harness's shell-tool input
-  - returns the spawned agent's brief from `spawn_agent`'s input
-  - returns the last assistant message as `last_assistant_message` on Codex, or the transcript read on Claude Code
-  - strips output fields Codex does not support (F8) before printing
-- **Proof:** unit tests over the U1 fixtures and the existing Claude fixtures. Each accessor returns the same answer for the equivalent Claude and Codex call.
+- **Changes:** `plugins/plugin-kit/lib/harness.mjs` (D10), with these accessors:
+  - **Detection:** detects Codex from a signal U1 shows only Codex sends. Which one is decided by the fixtures.
+  - **`apply_patch`:** the file paths a call touches, every one of them.
+  - **Shell:** the command from either harness's shell-tool input.
+  - **`spawn_agent`:** the spawned agent's brief.
+  - **Last message:** `last_assistant_message` on Codex, or the transcript read on Claude Code.
+  - **(v3, R3) History:** the turn's prior tool calls and assistant entries, normalised to one record shape (tool name, input, whether it was an MCP call and to which server). It comes from Codex's transcript as U1 captured it. On Claude Code the existing parsers keep doing this job unchanged.
+  - **Output:** strips output fields Codex does not support (F8) before printing.
+- **Proof:** unit tests over the U1 fixtures and the existing Claude fixtures. Each accessor returns the same answer for the equivalent Claude and Codex call. For the history accessor, the Codex transcript fixture yields the shell call and the ctx MCP call in order.
 - **Must stay true:**
   - On a Claude payload every accessor returns exactly what the plugin's current code computes.
   - On empty, malformed or unrecognised input it returns "unknown", never throws, and never selects the Codex path.
 
-### U4. Tier A: plugins that need only loading and an install
+### U4. Tier A: injectors and skills
 
-The plugins are as2-skills, reminders-review, plugin-kit (skills), and the SessionStart and UserPromptSubmit injectors in output-types, i-have-audhd, ask-graham and coordinator.
+Covers the SessionStart and UserPromptSubmit injectors in output-types, i-have-audhd, ask-graham, coordinator, reminders-review, brb and continuity, and the skills of every plugin, including skills-only as2-skills and plugin-kit.
 
-- **Changes:**
-  - Use U3's output stripping where a U1 capture shows a field rejected.
-  - Add a README "Codex" section listing what does not carry over: coordinator's `PostModelSwitch` (F5), and skill text that names Claude-only tools (F10).
-- **Proof:** one live Codex run per plugin that shows its injected context in the session. This is the Codex counterpart of `AGENTS.md` item 5. Its transcript is saved beside the Claude one.
+- **Changes:** use U3's output stripping where a U1 capture shows a field rejected.
+- **Proof (v3, R3), per surface:**
+  - **Each injector:** one live Codex run in which that injector's own marker text appears in the session's context, and does not appear with the plugin disabled.
+  - **Each skill:** Codex lists it, by `/skills` or the session's skill list as U1 established, and one live run in which the agent loads that skill by name, shown by its body being read.
+
+    as2-skills has 22 skills and plugin-kit 2, and every one is listed. Invoked-by-name proof is one skill per plugin plus every skill whose frontmatter has keys beyond `name`/`description`. The parser tolerates extra keys (F10), so those are the ones at risk.
 - **Must stay true:** a plugin injects once per event, never twice.
 
-### U5. Tier B: Stop and SubagentStop checkers
+### U5. Tier B: Stop, SubagentStop and compaction lifecycle
 
-The plugins are output-types, i-have-audhd, ask-graham's stop check, brb and continuity.
+Covers output-types, i-have-audhd, ask-graham's stop check, brb, continuity and ctx-watch.
 
-- **Changes:** read the message under review through U3's accessor.
-- **Proof:** for each checker, a test where the U1 Stop fixture carries a message the checker must flag, and the checker's output under the Codex tag is the warning or block it gives on the equivalent Claude transcript.
+- **Changes:**
+  - Every checker reads the message under review through U3's last-message accessor.
+  - (v3, R3) **output-types:** `zeroLabel` (`plugins/output-types/hooks/output-types-stop.mjs:120`) and the judge's evidence lookup `withRecords` (same file, line 159) read tool calls through U3's history accessor on Codex.
+  - (v3, R3) **ctx-watch:** its Stop hook's history parse (`plugins/ctx-watch/hooks/stop.mjs:65`, and `isCtxCall` at `plugins/ctx-watch/lib/consult-history.mjs:185`) reads U3's history accessor on Codex, so a Codex transcript is not mistaken for "no entries".
+  - (v3, R3) **continuity:** PreCompact (`plugins/continuity/hooks/pre-compact.mjs:69`) returns on Codex the output shape U1 shows Codex applies at PreCompact. Restore on `compact`-source SessionStart (`plugins/continuity/hooks/session-start.mjs:84`) runs on Codex's `compact` source as captured.
+- **Proof, per surface:**
+  - **Each Stop checker:** a test where the U1 Stop fixture carries a message the checker must flag, and the checker's output under the Codex tag is the warning or block it gives on the equivalent Claude transcript.
+  - **output-types:**
+    - A zero-label reply after a turn with tool calls is flagged on a Codex fixture.
+    - The judge receives the same evidence records it gets from the equivalent Claude transcript.
+  - **ctx-watch:**
+    - A Codex turn with no ctx call warns about missing history.
+    - A Codex turn with a ctx MCP call does not warn.
+  - **continuity:** a live Codex compaction, after which the restored snapshot's marker text is in the post-compaction context.
 - **Must stay true:**
-  - A block on Codex is a Stop `decision: "block"` with the reason. Codex continues with the reason as the prompt (hooks docs), so the block-loop limit each plugin already enforces must still hold.
-  - Codex's `stop_hook_active` (required in `stop.command.input.schema.json:39,57`) is honoured, as on Claude Code.
+  - A block on Codex is a Stop `decision: "block"` with the reason. Codex continues with the reason as the prompt (hooks docs; U1 confirms it at 0.159.3), so the block-loop limit each plugin already enforces must still hold.
+  - Codex's `stop_hook_active` (`stop.command.input.schema.json:39,57`) is honoured, as on Claude Code.
+  - If U1 found the transcript unusable, the plan-repair gate has fired, and this unit does not proceed on the history accessor.
 
 ### U6. Tier C: tool-boundary gates
 
-The plugins are pattern-check, paired-coding, delegation and ledger.
+U6a covers pattern-check, delegation and ledger. U6b covers paired-coding.
+
+**U6a.**
 
 - **Changes:**
-  - pattern-check and paired-coding take paths from U3 for `apply_patch`.
+  - pattern-check takes paths from U3 for `apply_patch`.
   - delegation reads `spawn_agent` briefs through U3, and the Codex hooks file omits the `mcp__ccd_session__start_session` matcher.
-  - ledger drops `AskUserQuestion` on Codex and lists it in the README (F6). U1 shows whether Codex has a question tool a hook can see. If it does, that is a follow-up, not this unit.
-  - ctx-watch: `PostToolUseFailure` has no Codex event (F5). Its README says mid-session repair runs only on Claude Code.
+  - ledger's `AskUserQuestion` matcher is G4, open for Jo. ledger's and ctx-watch's `PostToolUseFailure` entries are G2/G3. If U1 shows a failed shell call fires PostToolUse with its exit status, and Jo answers G2/G3 with "move", the hooks move to PostToolUse in the Codex file.
 - **Proof:**
-  - A Codex `apply_patch` fixture touching a file outside the agreed set is denied by paired-coding while engaged and allowed otherwise.
-  - pattern-check holds the same distinct-file count across `apply_patch` and Claude Edit/Write.
-  - delegation refuses a `spawn_agent` fixture missing `## How it fails`.
+  - pattern-check holds the same distinct-file count across a two-file `apply_patch` and the equivalent Claude Edit/Write pair, and denies at the same threshold.
+  - delegation refuses a `spawn_agent` fixture missing `## How it fails` and allows one carrying every section.
+  - ledger records a Codex shell call's PreToolUse and PostToolUse to its rows, as on Claude Code.
 - **Must stay true:**
-  - A gate never denies on its own error (AGENTS.md item 6; paired-coding's engaged state is the stated exception).
-  - A multi-file `apply_patch` counts every file it touches, not only the first.
+  - A gate never denies on its own error (AGENTS.md item 6).
+  - A multi-file `apply_patch` counts every file it touches.
+
+**U6b (v3, R2). paired-coding on Codex.**
+
+Blocked by U1's MCP-context and prompt-provenance captures and by the plan-repair gate.
+
+- **Changes:**
+  - The pair server binds a call to a session. Today it reads only `_meta["claudecode/toolUseId"]` and refuses an unbound call (`plugins/paired-coding/server/pair-server.mjs:166`, `callTool`), and it requires Claude's plugin tool prefix and `mcp_server` provenance (`plugins/paired-coding/server/binding.mjs:48`, `bareToolName`).
+  - On Codex it binds through whatever request context U1 shows ties an MCP call to the hook session. The Claude binding is unchanged.
+  - Agreement and stop must come from the human. Today `promptOrigin` (`plugins/paired-coding/hooks/paired-coding-hook.mjs:145`) decides that from `prompt_id` and Claude transcript provenance. On Codex it uses the provenance field U1 found. Treating every UserPromptSubmit as human is ruled out, because it drops the existing trust rule.
+  - Write paths come from U3 for `apply_patch`.
+  - If U1 finds no usable binding (G10) or no human-prompt provenance (G11), U6b is not built. The gap goes to Jo with its recommendation, and paired-coding is held back from U10.
+- **Proof:** one live Codex pairing lifecycle:
+  1. `pair_start` succeeds and binds to the session.
+  2. A card is agreed in a human prompt.
+  3. An `apply_patch` inside the agreed set is allowed; one outside it is denied.
+  4. A stop typed by the human ends the session.
+
+  And a test that a stop arriving without human provenance, on the Codex fixture, is rejected.
+- **Must stay true:**
+  - An unbound MCP call is refused before any verb executes, as today.
+  - paired-coding fails closed only while engaged (AGENTS.md item 6 exception).
 
 ### U7. Agents as Codex TOML
 
-- **Changes:** a generator in plugin-kit writes one TOML per agent from delegation's 11 and plugin-kit's 2 agent `.md` files, carrying `name`, `description` and `developer_instructions` (F9) to a staging directory in the repository. Model: omit, so the agent inherits Codex's default. Claude model names (`opus`, `sonnet`) have no Codex meaning. *Recommended:* the alternative is a mapping table nobody has asked for.
-- **Proof:** a test that every generated TOML parses and has the three required fields non-empty, and that regenerating from unchanged `.md` files is byte-identical.
+- **Changes:** a generator in plugin-kit writes one TOML per agent to a staging directory in the repository, from delegation's 11 and plugin-kit's 2 agent `.md` files, carrying `name`, `description` and `developer_instructions` (F9). The model is omitted, so the agent inherits Codex's default (G7). *Recommended:* the alternative is a mapping table nobody has asked for.
+- **Proof:**
+  - Every generated TOML parses and has the three required fields non-empty.
+  - Regenerating from unchanged `.md` files is byte-identical.
+  - (v3, R3) In a Codex session pointed at the staged directory without touching Jo's `~/.codex` (as D11 allows), `/agents` lists every generated role, and one `spawn_agent` with a generated role runs and returns.
 - **Must stay true:** the `.md` files are the single source. A TOML is never edited by hand.
 
 ### U8. Dropped
 
-Merged into U6: ctx-watch's only Codex gap is its `PostToolUseFailure` hook.
+ctx-watch's work moved to U5 (its Stop history parse) and U6a/G2 (`PostToolUseFailure`). (v3, R3: the v1 text calling `PostToolUseFailure` ctx-watch's "only Codex gap" was wrong.)
 
-### U9. Add `ctx` to Codex's MCP servers
+### U9. MCP servers in Codex
 
 Independent of U1–U7, so it can ship first.
 
 - **Changes:** a handed-over zsh script in `/Users/jowolff/agent-scratch/jo-wolff-plugins/` that runs `codex mcp add ctx -- <the command and args from ~/.claude.json mcpServers.ctx>`.
-- **Proof:** `codex mcp list` shows `ctx`, and a Codex session can call one `ctx` tool.
-- **Must stay true:** `ctx`'s Claude Code entry is untouched. The script is idempotent: a second run leaves exactly one `ctx` entry.
+- **Proof (v3, R3):**
+  - For each of the four servers, `ctx`, `linear`, `newdle-mastra` and `rea`, one live Codex session makes one successful read-only tool call. Configuration presence (F2) is not availability.
+  - A server that fails its call becomes its own gap for Jo, with the error's own words. It is not marked available.
+- **Must stay true:**
+  - `ctx`'s Claude Code entry is untouched.
+  - The script is idempotent: a second run leaves exactly one `ctx` entry.
 
 ### U10. Install in Jo's Codex
 
-Blocked by D8 and D9, and by U2 at minimum.
+(v3, R4) Blocked by U2–U7, U11 and U12 for every plugin it installs, and by D8, D9, D12 and D13.
 
 - **Changes:** a handed-over zsh script that:
-  - runs `codex plugin marketplace add thewolff/jo-wolff-plugins`
-  - runs `codex plugin add <p>@jo-wolff-plugins` for each plugin D9 says ships
+  - adds the marketplace from the source D13 names, pinned to the tested commit
+  - runs `codex plugin add <p>@jo-wolff-plugins` for each plugin whose surfaces passed U4–U7 and whose gaps Jo accepted
   - applies D8
-  - copies U7's agent TOML files into `~/.codex/agents/`
+  - copies U7's TOML files into `~/.codex/agents/`, only where no file of that name exists. If one exists with different content, the script stops and reports it rather than overwrite it. It records each file it created in a manifest beside the script.
 
-  It ends with the instruction to trust the new hooks in `/hooks`. Hooks run only after Jo trusts them (hooks docs; `hooks/src/engine/discovery.rs:794-811`).
+  It ends with the instruction to trust the new hooks in `/hooks` (G9).
 - **Proof:**
   - `codex plugin list` shows each plugin installed and enabled.
-  - After trust, one Codex session shows a SessionStart injection from output-types and a Stop check from i-have-audhd.
-- **Must stay true:** the script is idempotent, and every step it takes has a stated undo (`codex plugin remove`, `codex plugin marketplace remove jo-wolff-plugins`, removing the copied TOML files).
+  - (v3, R4) For each installed plugin, the files under `~/.codex/plugins/cache/jo-wolff-plugins/<p>/<version>/` match `git ls-tree`/`git show` of `plugins/<p>/` at the tested commit, file for file. A mismatch fails the install step.
+  - After trust, the U4–U6 live proofs re-run against the installed copy pass.
+- **Must stay true:**
+  - The script is idempotent.
+  - Every step has a stated undo: `codex plugin remove`, `codex plugin marketplace remove jo-wolff-plugins`, and deleting only the agent files listed in the manifest, never files that existed before.
 
 ### U12 (v2). Port the settings hooks marked "carries (port)"
 
@@ -290,9 +363,10 @@ These are SH3 and SH13. Blocked by U1, because the payload fields come from the 
   - pr-notify on PostToolUse matching `Bash`
   - moshi on SessionEnd
 
-  If Jo rejects any proposed exclusion, the hook gets its own unit after that answer, not here.
+  If Jo rejects any proposed exclusion, that hook gets its own unit after that answer, not here.
 - **Proof:**
   - After Jo trusts the entries, a Codex session that runs `gh pr create --help` produces no notification, which matches pr-notify's own "Help … invocations create nothing" rule.
+  - A fixture `gh pr create` output fed to the ported hook on the U1 PostToolUse shape produces one notification.
   - moshi receives a SessionEnd event when a Codex session ends.
 - **Must stay true:**
   - The existing `~/.codex/hooks.json` entries are unchanged.
@@ -304,25 +378,27 @@ These are SH3 and SH13. Blocked by U1, because the payload fields come from the 
 - **Changes:**
   - `AGENTS.md` item 5 gains a Codex live run (`codex exec` in a throwaway repo) for any plugin that claims Codex support.
   - The marketplace description in both `.claude-plugin/marketplace.json` and `.omp-plugin/marketplace.json` says Codex as well as Claude Code and OMP.
-  - Each plugin's README gains a "Codex" section (from U4–U6).
+  - Each plugin's README gains a "Codex" section listing its proved surfaces and the gaps Jo accepted.
 - **Proof:** release-gate passes on the changed plugins.
 - **Must stay true:**
-  - Nothing in a README claims Codex support that a U4–U6 proof does not show.
-  - (v2) A README "Codex" section lists only gaps Jo has accepted under D9 (G1–G9). A gap Jo has not answered is not shipped as documented behaviour.
+  - Nothing in a README claims Codex support that a U4–U7 proof does not show.
+  - (v2) A README "Codex" section lists only gaps Jo has accepted under D9 (G1–G11). A gap Jo has not answered is not shipped as documented behaviour.
 
 ## Final gate
 
 - `cd plugins/<p> && node --test` passes for every plugin touched, run from each plugin's folder (AGENTS.md).
-- U2's Codex shape check passes for all 14 plugins.
-- One live Codex run per plugin claiming support. Pass means its transcript shows the hook's effect: an injected context, a check's warning or block, or a gate's denial on the fixture case.
+- U2's Codex shape check passes for all 14 plugins, and fails on its three invalid fixtures.
+- (v3, R3) Every surface claimed for Codex has its own distinguishing proof from U4–U7 and U9: each hook, each skill, each agent, and each MCP server. Pass means each proof's stated observable was seen. One effect per plugin does not pass.
+- (v3, R4) The installed plugin files match the tested commit (U10).
 - plugin-kit release-gate passes for each version-bumped plugin.
 
 ## Unverified
 
-- **Whether `${CLAUDE_PLUGIN_ROOT}` in a command string expands under Codex.** Codex sets the env var (F1), but whether the command is run through a shell was not read. It is settled by U1's env capture. newdle relies on it, and its hooks are trusted on this machine, but no captured run shows a newdle hook's output.
-- **The format of Codex's `transcript_path`.** Rollouts on this machine appear migrated to `~/.codex/thread_history_1.sqlite`, so the path may not exist. Settled by U1.
+- **Whether `${CLAUDE_PLUGIN_ROOT}` expands under Codex.** Commands run through a shell (`hooks/src/engine/command_runner.rs:384`, per the Plan Reviewer's read), so expansion is expected. Settled by U1's env capture.
+- **The format of Codex's `transcript_path`.** Rollouts on this machine appear migrated to `~/.codex/thread_history_1.sqlite`, so the path may not exist. Settled by U1; plan-repair gate.
 - **Whether an unknown output field fails a Codex hook run or is ignored.** Settled by U1.
-- **Whether `spawn_agent` matches the `Agent` matcher at 0.159.3.** The docs say yes; research did not find the alias in the 0.159.3 source. Settled by U1.
+- **Docs-only claims, each needing a 0.159.3 receipt (U1).** Shell matching as `Bash`; `apply_patch` matching `Edit`/`Write`; `spawn_agent` matching `Agent` (research did not find the alias in the 0.159.3 source); hosted tools firing no hooks; Stop `decision:"block"` continuing the turn; the `.codex-plugin` `hooks` override; trust via `/hooks`.
 - **The input field names for Codex's shell and `apply_patch` tools.** Settled by U1.
 - **Whether Codex's SubagentStop honours exit code 2.** Not read. Settled by U1.
 - **Whether a Codex question tool fires hooks** (ledger's `AskUserQuestion` counterpart). Settled by U1.
+- **(v3, R2) What request context a Codex MCP tool call carries, and whether a UserPromptSubmit can be told apart as human-typed.** Settled by U1; plan-repair gate.
