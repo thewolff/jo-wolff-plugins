@@ -1,7 +1,7 @@
 # Plan: run Jo's jo-wolff-plugins, hooks and MCP servers in Codex
 
 Shared task #1 in the Band room. Branch `codex-parity-strategy`, cut from `origin/main` at `2b9522d`.
-Author: Plan Author. Status: first version, not yet reviewed.
+Author: Plan Author. Status: v2, applies the manager's scope ruling on R1; reviewer findings R2–R5 not yet received.
 
 All Codex behaviour below is for **codex-cli 0.159.3**, the version installed on this machine (`codex --version`). The source receipts refer to `openai/codex` at tag `rust-v0.159.3`, sparse-cloned to `/tmp/codexsrc/codex` during research (commit `01fc69f4`); paths below are relative to `codex-rs/` in that clone. The published docs describe 0.175 and differ in places. Where they differ, this plan follows the source.
 
@@ -14,12 +14,14 @@ The ticket has no "Done when" lines. These are drawn from Jo's request ("none of
 - **DW3.** The MCP servers Jo uses in Claude Code are available in Codex.
 - **DW4.** The plan has been reviewed by the Plan Reviewer before it reaches Jo.
 
-DW1–DW3 are proposed and have not been confirmed by the manager. D3 and D9 explain why.
+- **DW5** (v2, from the manager's ruling on R1). Every hook registered in `~/.claude/settings.json` has a disposition in this plan: it carries to Codex and how, it does not apply in Codex and why, or it is a proposed exclusion. A proposed exclusion is open for Jo.
+
+DW1–DW3 are proposed and have not been confirmed by the manager. D3 and D9 explain why. DW5 is directed.
 
 ## Out of scope
 
 - **Claude.ai account connectors** (Gmail, Drive, Calendar, Figma, Vercel and the rest). They belong to the claude.ai account and are not configured on this machine. Codex has its own curated plugins for several of them, such as `linear` and `gmail` under `~/.codex/plugins/cache/openai-curated-remote/`. These would be a separate ticket if Jo wants parity.
-- **Jo's own Claude Code settings hooks** under `~/.claude/orchestrator/hooks/`, the Lintel orchestrator's. They are not in this repository. The two settings hooks that matter cross-tool, moshi and herdr, are already in `~/.codex/hooks.json`.
+- (v2) The v1 bullet that put Jo's `~/.claude/settings.json` hooks out of scope is withdrawn by the manager's scope ruling on R1. Those hooks are in scope; each one has a disposition in **Settings hooks** below.
 - **Plugins from other marketplaces** (`claudex-loop`, `typesafe`, `egm`, `band-peer`). Not this repository's.
 - **Upgrading Codex** past 0.159.3. See D7.
 
@@ -78,6 +80,70 @@ DW1–DW3 are proposed and have not been confirmed by the manager. D3 and D9 exp
 
 - **F13. A built-in `/import` exists, but it is a one-time copy.** https://learn.chatgpt.com/docs/import (fetched) maps Claude plugins, hooks, MCP configuration, subagents and commands to Codex equivalents. Only the desktop app keeps imported work in sync. An import has run on this machine before: `~/.codex/external_agent_session_imports.json` has 49 records, and `state_5.sqlite` `external_agent_config_imports` has two rows.
 
+- **F14 (v2). `~/.claude/settings.json` registers 22 hook entries.** Command: `node` over `settings.json` `hooks`, printing event | matcher | command. They fall into three groups:
+  - **moshi-hook (9 entries).** Codex already runs `moshi-hook codex-hook` on PermissionRequest, SessionStart, Stop and UserPromptSubmit (`~/.codex/hooks.json`).
+  - **herdr-agent-state.sh (1 entry).** Codex already runs a herdr script on SessionStart. `~/.codex/hooks.json` registers two of them, `~/.codex/hooks/herdr-agent-state.sh` and `~/.codex/herdr-agent-state.sh`, so herdr may fire twice per Codex session. That is a pre-existing Codex config issue, not caused by this plan; it is recorded here so it is not lost.
+  - **Lintel orchestrator hooks (12 entries) under `~/.claude/orchestrator/hooks/`.**
+    - **11 of the 12 reference a session gate,** going by a grep for `session-gate|SESSION GATE|LINTEL` (counts 2–14 per file). Four headers say outright that the hook does nothing outside the orchestrator's own session:
+      - `intake-capture.mjs`: "SESSION GATE … Fails closed"
+      - `staging-guard.mjs`: "SESSION GATE, first thing after parsing. Fails closed."
+      - `evals-touch-post.mjs`: "SESSION GATE, fails closed"
+      - `phantom-claim-stop.mjs`: "If this turn is not ours, it is not ours to judge."
+
+      For the other seven, the gate's exact semantics were not read.
+    - **`pr-notify.mjs` has no gate reference (grep count 0),** so it fires in every session.
+    - **The registered `savepoint-restore.sh` has a header that says "JSON-RETURN CANDIDATE, NOT REGISTERED ANYWHERE"** (`~/.claude/orchestrator/hooks/savepoint-restore.sh:2`), yet `settings.json` registers that path. That is a discrepancy in Jo's setup, outside this repository.
+
+## Settings hooks
+
+Each `~/.claude/settings.json` hook entry gets one disposition (D12):
+- **carries**: it is already in Codex, or it ports, and the table says how.
+- **does not apply**: Codex has no equivalent event or tool, and the table says which.
+- **proposed exclusion**: a recommendation to Jo. Open until Jo answers.
+
+| id | Event / matcher | Hook | Disposition |
+|---|---|---|---|
+| SH1 | Notification / permission_prompt | moshi-hook | **does not apply.** Codex has no Notification event (F5's 12-event list). Codex's PermissionRequest moshi entry covers the same prompt. |
+| SH2 | PermissionRequest / * | moshi-hook | **carries.** Already in `~/.codex/hooks.json` as `moshi-hook codex-hook`. |
+| SH3 | PostToolUse / Bash | `orchestrator/hooks/pr-notify.mjs` | **carries (port).** Codex PostToolUse matches shell as `Bash` (hooks docs). The `tool_response` field it reads is unverified; U1 settles it. Port in U12. |
+| SH4 | PostToolUse / Write\|Edit\|MultiEdit | `orchestrator/hooks/judgement-fit-posttool.sh` | **proposed exclusion.** Orchestrator-session gated (F14). Codex `apply_patch` would match `Edit`/`Write` if ported. |
+| SH5 | PostToolUse / Bash | `orchestrator/hooks/evals-touch-post.mjs` | **proposed exclusion.** Header says it fails closed outside the orchestrator session. |
+| SH6 | PostToolUse / AskUserQuestion | moshi-hook | **does not apply, pending U1.** No hookable Codex question tool is known (see Unverified). |
+| SH7 | PostToolUse / ExitPlanMode | moshi-hook | **does not apply.** Codex has no `ExitPlanMode` tool. Unverified beyond the hooks docs' tool table; U1 settles it. |
+| SH8 | PreToolUse / Bash | `orchestrator/hooks/staging-guard.mjs` | **proposed exclusion.** Header: session gate, fails closed. |
+| SH9 | PreToolUse / Bash | `orchestrator/hooks/ledger-write-guard.mjs` | **proposed exclusion.** Orchestrator-session gated (F14, semantics not read). |
+| SH10 | PreToolUse / Agent\|Task | `orchestrator/hooks/brief-clause-guard.mjs` | **proposed exclusion.** Orchestrator-session gated (F14, semantics not read). |
+| SH11 | PreToolUse / AskUserQuestion | moshi-hook | **does not apply, pending U1.** As SH6. |
+| SH12 | PreToolUse / ExitPlanMode | moshi-hook | **does not apply.** As SH7. |
+| SH13 | SessionEnd / * | moshi-hook | **carries (port).** Codex has SessionEnd, but `~/.codex/hooks.json` registers no moshi SessionEnd. Whether `moshi-hook codex-hook` handles SessionEnd is unverified. Port in U12. |
+| SH14 | SessionStart / * | `~/.claude/hooks/herdr-agent-state.sh` | **carries.** Already in `~/.codex/hooks.json`, twice (F14). |
+| SH15 | SessionStart / * | `orchestrator/hooks/savepoint-restore.sh` | **proposed exclusion.** Orchestrator-session gated. Header discrepancy in F14. |
+| SH16 | SessionStart / * | moshi-hook | **carries.** Already in `~/.codex/hooks.json`. |
+| SH17 | Stop / * | `orchestrator/hooks/savepoint-guard.mjs` | **proposed exclusion.** Orchestrator-session gated. |
+| SH18 | Stop / * | `orchestrator/hooks/publish-stop.mjs` | **proposed exclusion.** Orchestrator-session gated. |
+| SH19 | Stop / * | `orchestrator/hooks/phantom-claim-stop.mjs` | **proposed exclusion.** Header: "If this turn is not ours, it is not ours to judge." |
+| SH20 | Stop / * | moshi-hook | **carries.** Already in `~/.codex/hooks.json`. |
+| SH21 | UserPromptSubmit / * | `orchestrator/hooks/intake-capture.mjs` | **proposed exclusion.** Header: session gate, fails closed. |
+| SH22 | UserPromptSubmit / * | moshi-hook | **carries.** Already in `~/.codex/hooks.json`. |
+
+**Why the orchestrator hooks are proposed exclusions** (SH4, SH5, SH8–SH10, SH15, SH17–SH19, SH21). They act only inside the Lintel orchestrator's own Claude Code session, so ported as they are, they would do nothing in a Codex session. **Recommended:** exclude them unless Jo intends to run the orchestrator seat in Codex. If Jo does, they become a separate ticket, because the session gate itself would need a Codex identity. Open for Jo (D12).
+
+## Partial parity
+
+Each item is a place where Codex parity would be partial. Accepting any of them is Jo's decision (D9), and each stays open until Jo answers.
+
+| id | Plugin / hook | What is lost in Codex | Recommendation |
+|---|---|---|---|
+| G1 | coordinator `PostModelSwitch` | The nudge after a model switch. Codex has no such event (F5). | Accept. No Codex event exists to hook. |
+| G2 | ctx-watch `PostToolUseFailure` | Mid-session ctx repair after a failed `ctx` call. | Accept for now. If U1 shows Codex PostToolUse fires on a failed shell call with its exit status, move the hook there instead (a U6 follow-up). |
+| G3 | ledger `PostToolUseFailure` | Recording of failed Bash calls. | Same as G2. |
+| G4 | ledger `AskUserQuestion` matcher | Recording a question at the moment it is asked. | Accept, pending U1. If Codex has a hookable question tool, map it. |
+| G5 | brb mod (`modules`, `plugins/brb/hooks/hooks.json:2`) | Hiding Claude Code's output while away. Codex has no mod system (F3). | Accept. brb's hooks still carry through `hooks.codex.json` (D5). |
+| G6 | ledger mod (`modules`, `plugins/ledger/hooks/hooks.json:2`) | The ledger pane. | Accept. The CLI and hooks still carry. |
+| G7 | delegation and plugin-kit agents (U7) | Per-agent model pinning. Agents inherit Codex's default model. | Accept. Claude model names mean nothing to Codex. |
+| G8 | Any Stop check that needs more than the last message | Checks over earlier turns. Codex hands `last_assistant_message`; whether its `transcript_path` is readable is unverified. | Decide after U1. If the transcript is readable, there is no gap. |
+| G9 | Hooks before Jo trusts them | Nothing runs until Jo trusts each hook in `/hooks` (`hooks/src/engine/discovery.rs:794-811`), and again after any hook file changes its hash. | Accept. This is Codex's security model, not a choice this plan makes. Stated so Jo is not surprised. |
+
 ## Decisions
 
 | id | Decision | Class | Reason / what changes if wrong |
@@ -90,7 +156,8 @@ DW1–DW3 are proposed and have not been confirmed by the manager. D3 and D9 exp
 | D6 | **ledger's `command` + `args` handlers become single command strings.** | settled (repo convention) | The other 13 plugins use the string form (F4). Claude Code accepts both, so Claude behaviour is unchanged. |
 | D7 | **Target codex-cli 0.159.3.** | assumed | It is the installed version. `~/.codex/version.json` shows 0.174.0 available. If Jo upgrades, re-run the U1 probe and diff the captures. The docs list `PreModelRequest`/`PostModelRequest` events that 0.159.3 lacks. |
 | D8 | **What happens to `newdle@contextpress` in Codex when jo-wolff-plugins goes in?** | **unresolved, Jo's call** | Recommended: disable newdle in Codex, matching Claude Code. Blocks U10 only, not the build. |
-| D9 | **Jo's tolerance for partial parity**, such as a plugin that installs but whose gate cannot see `apply_patch` paths yet. | **unresolved, Jo's call** | Recommended: D3's definition, with a README line per gap. Doesn't block the build; it decides what ships to Jo at U10. |
+| D9 | **Jo's tolerance for partial parity.** (v2, per the manager's ruling: a README line records a gap; it does not authorize it.) Each place Codex parity would be partial is listed in **Partial parity** (G1–G9), with what is lost and a recommendation. Each one stays open until Jo answers. | **unresolved, Jo's call, per gap** | Doesn't block U1–U7. It decides what U10 installs and what each README says. A gap Jo rejects becomes a unit or holds that plugin back from U10. |
+| D12 | **Settings hooks get a disposition each** (SH1–SH22 in **Settings hooks**). Proposed exclusions are recommendations to Jo and stay open. | directed (manager's ruling on R1) | — |
 | D10 | **The shared Codex-compat code is a module in `plugins/plugin-kit/lib/`, copied into each plugin that needs it.** | settled (repo convention) | plugin-kit "holds the shared libraries … the other plugins copy" (`.claude-plugin/marketplace.json`, plugin-kit entry). `hook-runner.mjs` is already distributed this way. |
 | D11 | **How the U1 probe gets a Codex session without touching Jo's `~/.codex`.** | **unresolved, manager's call** | A live hook needs an authenticated Codex turn. Installing a plugin and trusting its hooks writes to config. Options: Jo runs a handed-over probe script; or an isolated `CODEX_HOME` given a copy of Jo's auth, which is a credential copy needing approval. Recommended: a handed-over script Jo runs, matching how Jo already runs Band scripts. Blocks U1. |
 
@@ -215,6 +282,23 @@ Blocked by D8 and D9, and by U2 at minimum.
   - After trust, one Codex session shows a SessionStart injection from output-types and a Stop check from i-have-audhd.
 - **Must stay true:** the script is idempotent, and every step it takes has a stated undo (`codex plugin remove`, `codex plugin marketplace remove jo-wolff-plugins`, removing the copied TOML files).
 
+### U12 (v2). Port the settings hooks marked "carries (port)"
+
+These are SH3 and SH13. Blocked by U1, because the payload fields come from the captures. The handed-over part is blocked by Jo's answers on SH proposed exclusions (D12).
+
+- **Changes:** a handed-over zsh script that adds Codex entries to `~/.codex/hooks.json`:
+  - pr-notify on PostToolUse matching `Bash`
+  - moshi on SessionEnd
+
+  If Jo rejects any proposed exclusion, the hook gets its own unit after that answer, not here.
+- **Proof:**
+  - After Jo trusts the entries, a Codex session that runs `gh pr create --help` produces no notification, which matches pr-notify's own "Help … invocations create nothing" rule.
+  - moshi receives a SessionEnd event when a Codex session ends.
+- **Must stay true:**
+  - The existing `~/.codex/hooks.json` entries are unchanged.
+  - The script adds each entry once, however often it runs.
+  - Claude Code's `settings.json` is untouched.
+
 ### U11. Test bar and docs
 
 - **Changes:**
@@ -222,7 +306,9 @@ Blocked by D8 and D9, and by U2 at minimum.
   - The marketplace description in both `.claude-plugin/marketplace.json` and `.omp-plugin/marketplace.json` says Codex as well as Claude Code and OMP.
   - Each plugin's README gains a "Codex" section (from U4–U6).
 - **Proof:** release-gate passes on the changed plugins.
-- **Must stay true:** nothing in a README claims Codex support that a U4–U6 proof does not show.
+- **Must stay true:**
+  - Nothing in a README claims Codex support that a U4–U6 proof does not show.
+  - (v2) A README "Codex" section lists only gaps Jo has accepted under D9 (G1–G9). A gap Jo has not answered is not shipped as documented behaviour.
 
 ## Final gate
 
