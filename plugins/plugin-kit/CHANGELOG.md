@@ -18,6 +18,11 @@ the README's "Changes in" sections.
   dropping the rejected top-level keys fails. `node lib/codex-shape.mjs <plugin-dir>...` runs it
   by hand. The repository test `scripts/codex-shape.test.mjs` runs it over every plugin.
 
+- `test/codex-capture/`: the by-hand Codex capture (`capture.mjs`, the probe hook `record.mjs`,
+  the MCP echo server `mcp-echo.mjs`). It records what Codex 0.175.0 sends plugin hooks and MCP
+  servers, and what it does with each hook output the plugins emit, into
+  `test/fixtures/codex-0.175.0/`. Never run by `node --test`.
+
 ### Changed
 
 - The `release-gate` agent's version match (check 4) also reads
