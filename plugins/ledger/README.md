@@ -1027,6 +1027,16 @@ Tests use a sandboxed `HOME`, `XDG_*` and `LEDGER_*` so they never touch your le
 
 ## Changes
 
+### 0.4.13
+
+- In a Band room delivered to Claude Code, type `@<agent> review waive <reason>` as one
+  non-blank line. Ledger accepts it only from a human sender whose id is in the user-level
+  `review.bandOwnerIds` list, then uses the existing HEAD-bound waiver path. The feature is
+  off by default (`[]`). Before enabling it, revoke Band's send-as-owner grant from agents;
+  a message posted with that grant is indistinguishable from one you typed.
+- Question-box answers, agent messages and `review dismiss` are not accepted through Band.
+  Escaped reasons are decoded once, so literal text is preserved and placeholders stay refused.
+
 ### 0.4.12
 
 - `review dismiss <fd-id> wrong|intentional|doesnt-matter "<why>"` dismisses one finding; findings
