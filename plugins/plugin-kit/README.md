@@ -167,10 +167,12 @@ when there is one and `hooks/hooks.json` otherwise, and applies four rules in or
    top-level keys rule 1 rejects fails.
 
 ```
-node lib/codex-shape.mjs plugins/<name> [plugins/<other> ...]
+node plugins/plugin-kit/lib/codex-shape.mjs plugins/<name> [plugins/<other> ...]
 ```
 
-prints `pass` or `fail` per plugin with each failure and warning, and exits 1 on any failure.
+run from the repository root, prints `pass` or `fail` per plugin with each failure and warning,
+and exits 1 on any failure. A plugin folder that does not exist is a failure; an existing plugin
+with no hooks file passes with nothing to check.
 `test/codex-shape.test.mjs` covers each rule and the three failing fixtures under
 `test/fixtures/codex-shape/`; the repository test `scripts/codex-shape.test.mjs` runs the check
 over every marketplace plugin and pins the warnings. A plugin whose `hooks/hooks.json` needs a key

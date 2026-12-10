@@ -24,9 +24,10 @@
 // fails; 4 a Codex-only hooks file that differs from `hooks/hooks.json` other than by dropping
 // top-level keys rule 1 rejects fails.
 //
-// Usage: node lib/codex-shape.mjs <plugin-dir>...  (prints each result; exit 1 on any failure)
+// Usage, from the repository root: node plugins/plugin-kit/lib/codex-shape.mjs plugins/<name>...
+// (prints each result; exit 1 on any failure, including a plugin folder that does not exist)
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { pathToFileURL } from "node:url";
@@ -148,6 +149,10 @@ function checkFile(rel, json, failures, warnings) {
  * @returns {{ plugin: string, manifest: string|null, files: string[], failures: string[], warnings: string[] }}
  */
 export function checkCodexShape(dir) {
+  // A path that is not a folder is a mistake in the call, never a plugin with no hooks.
+  if (!existsSync(dir) || !statSync(dir).isDirectory()) {
+    return { plugin: basename(resolve(dir)), manifest: null, files: [], failures: [`${dir}: no such plugin folder`], warnings: [] };
+  }
   const { manifest, files, failures } = codexHooksFiles(dir);
   const warnings = [];
   for (const rel of files) {
@@ -181,7 +186,7 @@ export function checkCodexShape(dir) {
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const dirs = process.argv.slice(2);
   if (dirs.length === 0) {
-    console.error("usage: node lib/codex-shape.mjs <plugin-dir>...");
+    console.error("usage, from the repository root: node plugins/plugin-kit/lib/codex-shape.mjs plugins/<name>...");
     process.exit(2);
   }
   let failed = false;

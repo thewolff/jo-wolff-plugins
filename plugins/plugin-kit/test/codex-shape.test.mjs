@@ -136,6 +136,14 @@ test("codex-shape: without .codex-plugin, a .claude-plugin manifest with no hook
   assert.deepEqual(codexHooksFiles(dir), { manifest: ".claude-plugin/plugin.json", files: ["hooks/hooks.json"], failures: [] });
 });
 
+test("codex-shape: a plugin folder that does not exist fails; the CLI exits 1 for it (R6)", () => {
+  const missing = join(tmpdir(), `codex-shape-no-such-plugin-${process.pid}`);
+  assert.deepEqual(checkCodexShape(missing).failures, [`${missing}: no such plugin folder`]);
+  const r = spawnSync(process.execPath, [CLI, missing], { encoding: "utf8" });
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /no such plugin folder/);
+});
+
 test("codex-shape: a plugin with no hooks file passes with nothing to check", () => {
   const r = checkCodexShape(plugin({ ".claude-plugin/plugin.json": { name: "p" } }));
   assert.deepEqual([r.files, r.failures, r.warnings], [[], [], []]);

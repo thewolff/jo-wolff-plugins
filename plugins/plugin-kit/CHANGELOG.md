@@ -15,8 +15,9 @@ the README's "Changes in" sections.
   warning and its handlers are not read; for an event Codex has, a handler key outside Codex's
   command-handler fields fails, `args` and `if` with their own reasons, and so does a field of
   the wrong type; a Codex-only hooks file that differs from `hooks/hooks.json` other than by
-  dropping the rejected top-level keys fails. `node lib/codex-shape.mjs <plugin-dir>...` runs it
-  by hand. The repository test `scripts/codex-shape.test.mjs` runs it over every plugin.
+  dropping the rejected top-level keys fails. From the repository root,
+  `node plugins/plugin-kit/lib/codex-shape.mjs plugins/<name>...` runs it by hand; a plugin folder
+  that does not exist fails. The repository test `scripts/codex-shape.test.mjs` runs it over every plugin.
 
 - `test/codex-capture/`: the by-hand Codex capture (`capture.mjs`, the probe hook `record.mjs`,
   the MCP echo server `mcp-echo.mjs`). It records what Codex 0.175.0 sends plugin hooks and MCP
