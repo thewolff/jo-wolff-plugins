@@ -1026,6 +1026,12 @@ Tests use a sandboxed `HOME`, `XDG_*` and `LEDGER_*` so they never touch your le
 
 ## Changes
 
+### 0.4.13
+
+- Hook handlers are single command strings, no `args`; Codex packaging
+  (`.codex-plugin/plugin.json`, `hooks/hooks.codex.json` without `modules`). Claude Code
+  behaviour is unchanged.
+
 ### 0.4.12
 
 - `review dismiss <fd-id> wrong|intentional|doesnt-matter "<why>"` dismisses one finding; findings

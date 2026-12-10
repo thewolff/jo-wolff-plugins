@@ -120,6 +120,13 @@ test("agents: the release gate's version match reads both marketplace files and 
   assert.ok(typeof fm === "object" && fm.description.includes("both marketplace entries"), "the description says the gate reads both catalogs");
 });
 
+test("agents: the release gate's version match reads .codex-plugin/plugin.json when the plugin has one", () => {
+  const text = readFileSync(join(AGENTS, "release-gate.md"), "utf8");
+  const flat = /\n4\. \*\*Version match\.\*\*([\s\S]*?)\n5\. \*\*/.exec(text)[1].replace(/\s+/g, " ");
+  assert.ok(flat.includes("`version` in `plugins/<name>/.codex-plugin/plugin.json` (when the file exists);"), "check 4 reads the Codex manifest");
+  assert.ok(frontmatter(text).description.includes(".codex-plugin/plugin.json"), "the description names the Codex manifest");
+});
+
 /** The fenced `sh` snapshot block of one agent, dedented. */
 function snapshotBlock(file) {
   const text = readFileSync(join(AGENTS, file), "utf8");

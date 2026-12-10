@@ -1,0 +1,182 @@
+// codex-shape.mjs — does the hooks file Codex will load for a plugin say what the plugin means?
+//
+// Pinned to codex-cli 0.159.3 (openai/codex tag rust-v0.159.3, paths under codex-rs/):
+//   - Codex reads `.codex-plugin/plugin.json`, else `.claude-plugin/plugin.json`
+//     (utils/plugins/src/plugin_namespace.rs). A `hooks` entry there, a `./`-relative path or a
+//     list of them, replaces the default `hooks/hooks.json` (core-plugins/src/loader.rs
+//     `load_plugin_hooks`; a path not starting `./` is ignored, manifest.rs `resolve_manifest_path`).
+//   - The hooks file allows only `description` and `hooks` at the top level; anything else fails
+//     the parse and Codex drops the whole file (config/src/hook_config.rs `HooksFile`,
+//     deny_unknown_fields).
+//   - The event map has exactly the 12 events in CODEX_EVENTS and ignores any other key.
+//   - A command handler has exactly the fields in COMMAND_FIELDS; any other key is ignored. So
+//     `args` leaves Codex running the bare command, and `if` leaves the handler running on every
+//     match. A field of the wrong type fails the parse, which also drops the whole file.
+//
+// Rules, in order (plan U2): 1 top-level keys ⊆ {description, hooks}, else fail; 2 an event Codex
+// does not have is a warning and its handlers are not read further; 3 for an event Codex has,
+// a handler with a key outside the command fields, `args`, `if`, or a field of the wrong type
+// fails; 4 a Codex-only hooks file that differs from `hooks/hooks.json` other than by dropping
+// top-level keys rule 1 rejects fails.
+//
+// Usage: node lib/codex-shape.mjs <plugin-dir>...  (prints each result; exit 1 on any failure)
+
+import { existsSync, readFileSync } from "node:fs";
+import { basename, join, resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import { pathToFileURL } from "node:url";
+
+export const CODEX_EVENTS = Object.freeze([
+  "PreToolUse", "PermissionRequest", "PostToolUse", "PreCompact", "PostCompact", "SessionStart",
+  "SessionEnd", "UserPromptSubmit", "SubagentStart", "SubagentStop", "Stop", "Interrupt",
+]);
+
+const TOP_LEVEL = new Set(["description", "hooks"]);
+const DEFAULT_HOOKS = "hooks/hooks.json";
+
+/** The command handler's fields and the JSON type each must have (hook_config.rs, `Command`). */
+const COMMAND_FIELDS = Object.freeze({
+  type: "string",
+  command: "string",
+  commandWindows: "string",
+  command_windows: "string",
+  timeout: "uint",
+  async: "boolean",
+  statusMessage: "string",
+  additionalContextLimit: "uint",
+});
+
+/** Why a key Codex ignores changes what the handler does, for the keys plugins have used. */
+const IGNORED_KEY_REASON = {
+  args: "Codex's command handler has no `args`, so it would run the bare command",
+  if: "Codex ignores `if`, so the handler would run on every match, not only the ones the condition selects",
+};
+
+const isType = (value, type) =>
+  type === "uint" ? Number.isInteger(value) && value >= 0 : typeof value === type;
+
+const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+
+function readJson(path) {
+  try {
+    return { value: JSON.parse(readFileSync(path, "utf8")) };
+  } catch (e) {
+    return { error: e.message };
+  }
+}
+
+/**
+ * The hooks files Codex loads for the plugin at `dir`, as plugin-relative paths, or failures.
+ * @returns {{ manifest: string|null, files: string[], failures: string[] }}
+ */
+export function codexHooksFiles(dir) {
+  const manifest = [".codex-plugin/plugin.json", ".claude-plugin/plugin.json"].find((m) => existsSync(join(dir, m))) ?? null;
+  const fallback = existsSync(join(dir, DEFAULT_HOOKS)) ? [DEFAULT_HOOKS] : [];
+  if (!manifest) return { manifest, files: fallback, failures: [] };
+  const read = readJson(join(dir, manifest));
+  if (read.error) return { manifest, files: [], failures: [`${manifest}: not JSON (${read.error})`] };
+  const hooks = read.value?.hooks;
+  if (hooks === undefined) return { manifest, files: fallback, failures: [] };
+  const paths = typeof hooks === "string" ? [hooks] : hooks;
+  if (!Array.isArray(paths) || paths.length === 0 || !paths.every((p) => typeof p === "string")) {
+    return { manifest, files: [], failures: [`${manifest}: hooks is not a path or a list of paths; this check reads hooks files by path only`] };
+  }
+  const files = [];
+  const failures = [];
+  for (const p of paths) {
+    const rel = p.startsWith("./") ? p.slice(2) : null;
+    if (!rel || rel.split("/").includes("..")) failures.push(`${manifest}: hooks path ${JSON.stringify(p)} must start with ./ and stay inside the plugin; Codex ignores it`);
+    else if (!existsSync(join(dir, rel))) failures.push(`${manifest}: hooks path ${JSON.stringify(p)} does not exist`);
+    else files.push(rel);
+  }
+  return { manifest, files, failures };
+}
+
+/** Rule 3 over one handler of an event Codex has. */
+function checkHandler(at, h, failures) {
+  if (!isObject(h)) return failures.push(`${at}: not an object; Codex drops the whole file`);
+  if (h.type !== "command") return failures.push(`${at}: type ${JSON.stringify(h.type)}; this check accepts command handlers only`);
+  if (typeof h.command !== "string" || h.command.trim() === "") failures.push(`${at}: command is missing or not a non-empty string; Codex drops the whole file`);
+  for (const [key, value] of Object.entries(h)) {
+    const type = COMMAND_FIELDS[key];
+    if (!type) failures.push(`${at}: key ${JSON.stringify(key)}: ${IGNORED_KEY_REASON[key] ?? "not a Codex command-handler field, so Codex ignores it"}`);
+    else if (key !== "command" && !isType(value, type)) failures.push(`${at}.${key}: not a ${type === "uint" ? "non-negative integer" : type}; Codex drops the whole file`);
+  }
+}
+
+/** Rules 1 to 3 over one parsed hooks file. Messages are prefixed with `rel`. */
+function checkFile(rel, json, failures, warnings) {
+  if (!isObject(json)) return failures.push(`${rel}: not a JSON object; Codex drops the whole file`);
+  // Rule 1.
+  for (const key of Object.keys(json)) {
+    if (!TOP_LEVEL.has(key)) failures.push(`${rel}: top-level key ${JSON.stringify(key)}; Codex allows only description and hooks and drops the whole file`);
+  }
+  const events = json.hooks ?? {};
+  if (!isObject(events)) return failures.push(`${rel}: hooks is not an object; Codex drops the whole file`);
+  for (const [event, groups] of Object.entries(events)) {
+    // Rule 2.
+    if (!CODEX_EVENTS.includes(event)) {
+      warnings.push(`${rel}: event ${event} does not exist in Codex; its handlers never run there`);
+      continue;
+    }
+    // Rule 3.
+    if (!Array.isArray(groups)) {
+      failures.push(`${rel}: hooks.${event} is not a list; Codex drops the whole file`);
+      continue;
+    }
+    groups.forEach((group, g) => {
+      const at = `${rel}: hooks.${event}[${g}]`;
+      if (!isObject(group)) return failures.push(`${at}: not an object; Codex drops the whole file`);
+      if (group.matcher != null && typeof group.matcher !== "string") failures.push(`${at}.matcher: not a string; Codex drops the whole file`);
+      const handlers = group.hooks ?? [];
+      if (!Array.isArray(handlers)) return failures.push(`${at}.hooks: not a list; Codex drops the whole file`);
+      handlers.forEach((h, i) => checkHandler(`${at}.hooks[${i}]`, h, failures));
+    });
+  }
+}
+
+/**
+ * The Codex shape check for the plugin at `dir`.
+ * @returns {{ plugin: string, manifest: string|null, files: string[], failures: string[], warnings: string[] }}
+ */
+export function checkCodexShape(dir) {
+  const { manifest, files, failures } = codexHooksFiles(dir);
+  const warnings = [];
+  for (const rel of files) {
+    const read = readJson(join(dir, rel));
+    if (read.error) {
+      failures.push(`${rel}: not JSON (${read.error}); Codex drops the whole file`);
+      continue;
+    }
+    checkFile(rel, read.value, failures, warnings);
+    // Rule 4: a Codex-only file is hooks.json with only the top-level keys Codex rejects removed.
+    if (rel === DEFAULT_HOOKS || !existsSync(join(dir, DEFAULT_HOOKS))) continue;
+    const claude = readJson(join(dir, DEFAULT_HOOKS));
+    if (claude.error) {
+      failures.push(`${DEFAULT_HOOKS}: not JSON (${claude.error}); cannot compare ${rel} with it`);
+      continue;
+    }
+    const expected = Object.fromEntries(Object.entries(claude.value ?? {}).filter(([k]) => TOP_LEVEL.has(k)));
+    if (!isDeepStrictEqual(read.value, expected)) {
+      failures.push(`${rel}: differs from ${DEFAULT_HOOKS} other than by dropping its top-level keys Codex rejects; make it ${DEFAULT_HOOKS} without them`);
+    }
+  }
+  return { plugin: basename(resolve(dir)), manifest, files, failures, warnings };
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  const dirs = process.argv.slice(2);
+  if (dirs.length === 0) {
+    console.error("usage: node lib/codex-shape.mjs <plugin-dir>...");
+    process.exit(2);
+  }
+  let failed = false;
+  for (const dir of dirs) {
+    const r = checkCodexShape(dir);
+    console.log(`${r.failures.length ? "fail" : "pass"}: ${r.plugin} (${r.files.length ? r.files.join(", ") : "no hooks file"})`);
+    for (const f of r.failures) console.log(`  fail: ${f}`);
+    for (const w of r.warnings) console.log(`  warn: ${w}`);
+    failed ||= r.failures.length > 0;
+  }
+  process.exit(failed ? 1 : 0);
+}

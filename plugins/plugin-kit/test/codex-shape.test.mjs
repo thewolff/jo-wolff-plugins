@@ -1,0 +1,144 @@
+// codex-shape.test.mjs — lib/codex-shape.mjs: which hooks file Codex loads for a plugin, and the
+// four ordered rules over it. The three fixtures under fixtures/codex-shape/ are the shapes the
+// plan says must fail (a top-level `modules` key, `if` on a PostToolUse handler, `args` on a
+// SessionStart handler). The pass over every plugin in this repository is the repository-level
+// test scripts/codex-shape.test.mjs, which runs on any change under plugins/.
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { CODEX_EVENTS, checkCodexShape, codexHooksFiles } from "../lib/codex-shape.mjs";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const FIXTURES = join(HERE, "fixtures", "codex-shape");
+const CLI = join(HERE, "..", "lib", "codex-shape.mjs");
+
+const cmd = (script) => ({ type: "command", command: `node "\${CLAUDE_PLUGIN_ROOT}/hooks/${script}"`, timeout: 5 });
+
+/** A throwaway plugin folder: { "rel/path": jsonValue or raw string }. */
+function plugin(files) {
+  const dir = mkdtempSync(join(tmpdir(), "codex-shape-"));
+  for (const [rel, body] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, rel)), { recursive: true });
+    writeFileSync(join(dir, rel), typeof body === "string" ? body : JSON.stringify(body, null, 2));
+  }
+  return dir;
+}
+
+test("codex-shape: the event list is Codex 0.159.3's twelve", () => {
+  assert.equal(CODEX_EVENTS.length, 12);
+  for (const e of ["PostToolUseFailure", "PostModelSwitch", "Notification"]) assert.ok(!CODEX_EVENTS.includes(e), e);
+});
+
+test("codex-shape fixture: a top-level modules key fails rule 1", () => {
+  const r = checkCodexShape(join(FIXTURES, "top-level-modules"));
+  assert.deepEqual(r.files, ["hooks/hooks.json"]);
+  assert.deepEqual(r.failures, ['hooks/hooks.json: top-level key "modules"; Codex allows only description and hooks and drops the whole file']);
+});
+
+test("codex-shape fixture: if on a PostToolUse handler fails rule 3", () => {
+  const r = checkCodexShape(join(FIXTURES, "if-on-post-tool-use"));
+  assert.equal(r.failures.length, 1);
+  assert.match(r.failures[0], /^hooks\/hooks\.json: hooks\.PostToolUse\[0\]\.hooks\[0\]: key "if": Codex ignores `if`/);
+});
+
+test("codex-shape fixture: args on a SessionStart handler fails rule 3", () => {
+  const r = checkCodexShape(join(FIXTURES, "args-on-session-start"));
+  assert.equal(r.failures.length, 1);
+  assert.match(r.failures[0], /^hooks\/hooks\.json: hooks\.SessionStart\[0\]\.hooks\[0\]: key "args": .*bare command/);
+});
+
+test("codex-shape rule 2: an event Codex lacks is a warning, and its handlers' if and args are not read", () => {
+  const dir = plugin({ "hooks/hooks.json": { hooks: { PostToolUseFailure: [{ matcher: "Bash", hooks: [{ ...cmd("x.mjs"), if: "Bash(ctx *)", args: ["a"] }] }], Stop: [{ hooks: [cmd("stop.mjs")] }] } } });
+  const r = checkCodexShape(dir);
+  assert.deepEqual(r.failures, []);
+  assert.deepEqual(r.warnings, ["hooks/hooks.json: event PostToolUseFailure does not exist in Codex; its handlers never run there"]);
+});
+
+test("codex-shape rule 3: unknown keys, a non-command type, a missing command and wrong field types fail", () => {
+  const dir = plugin({
+    "hooks/hooks.json": {
+      hooks: {
+        Stop: [
+          { hooks: [{ ...cmd("a.mjs"), shell: "bash" }, { type: "prompt", prompt: "x" }, { type: "command", timeout: 5 }, { ...cmd("b.mjs"), timeout: 2.5, async: "yes" }] },
+          { matcher: 3, hooks: [cmd("c.mjs")] },
+        ],
+      },
+    },
+  });
+  assert.deepEqual(checkCodexShape(dir).failures, [
+    'hooks/hooks.json: hooks.Stop[0].hooks[0]: key "shell": not a Codex command-handler field, so Codex ignores it',
+    'hooks/hooks.json: hooks.Stop[0].hooks[1]: type "prompt"; this check accepts command handlers only',
+    "hooks/hooks.json: hooks.Stop[0].hooks[2]: command is missing or not a non-empty string; Codex drops the whole file",
+    "hooks/hooks.json: hooks.Stop[0].hooks[3].timeout: not a non-negative integer; Codex drops the whole file",
+    "hooks/hooks.json: hooks.Stop[0].hooks[3].async: not a boolean; Codex drops the whole file",
+    "hooks/hooks.json: hooks.Stop[1].matcher: not a string; Codex drops the whole file",
+  ]);
+});
+
+test("codex-shape rule 3: every command-handler field Codex has passes", () => {
+  const dir = plugin({ "hooks/hooks.json": { description: "d", hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ ...cmd("a.mjs"), commandWindows: "x", async: false, statusMessage: "s", additionalContextLimit: 0 }] }] } } });
+  assert.deepEqual(checkCodexShape(dir), { plugin: checkCodexShape(dir).plugin, manifest: null, files: ["hooks/hooks.json"], failures: [], warnings: [] });
+});
+
+test("codex-shape: .codex-plugin/plugin.json hooks replaces hooks/hooks.json, which may then keep modules", () => {
+  const hooks = { Stop: [{ hooks: [cmd("stop.mjs")] }] };
+  const dir = plugin({
+    ".claude-plugin/plugin.json": { name: "p" },
+    ".codex-plugin/plugin.json": { name: "p", hooks: "./hooks/hooks.codex.json" },
+    "hooks/hooks.json": { modules: ["../mods/x.mjs"], hooks },
+    "hooks/hooks.codex.json": { hooks },
+  });
+  const r = checkCodexShape(dir);
+  assert.equal(r.manifest, ".codex-plugin/plugin.json");
+  assert.deepEqual(r.files, ["hooks/hooks.codex.json"]);
+  assert.deepEqual(r.failures, []);
+});
+
+test("codex-shape rule 4: a Codex-only hooks file that drifts from hooks.json fails", () => {
+  const dir = plugin({
+    ".codex-plugin/plugin.json": { name: "p", hooks: "./hooks/hooks.codex.json" },
+    "hooks/hooks.json": { modules: ["../mods/x.mjs"], hooks: { Stop: [{ hooks: [cmd("stop.mjs")] }], SessionStart: [{ hooks: [cmd("s.mjs")] }] } },
+    "hooks/hooks.codex.json": { hooks: { Stop: [{ hooks: [cmd("stop.mjs")] }] } },
+  });
+  assert.deepEqual(checkCodexShape(dir).failures, [
+    "hooks/hooks.codex.json: differs from hooks/hooks.json other than by dropping its top-level keys Codex rejects; make it hooks/hooks.json without them",
+  ]);
+});
+
+test("codex-shape: without .codex-plugin, a .claude-plugin manifest with no hooks entry loads hooks/hooks.json", () => {
+  const dir = plugin({ ".claude-plugin/plugin.json": { name: "p" }, "hooks/hooks.json": { hooks: {} } });
+  assert.deepEqual(codexHooksFiles(dir), { manifest: ".claude-plugin/plugin.json", files: ["hooks/hooks.json"], failures: [] });
+});
+
+test("codex-shape: a plugin with no hooks file passes with nothing to check", () => {
+  const r = checkCodexShape(plugin({ ".claude-plugin/plugin.json": { name: "p" } }));
+  assert.deepEqual([r.files, r.failures, r.warnings], [[], [], []]);
+});
+
+test("codex-shape: a manifest hooks path Codex would ignore, a missing one, or an inline object fails", () => {
+  assert.match(codexHooksFiles(plugin({ ".codex-plugin/plugin.json": { hooks: "hooks/h.json" }, "hooks/h.json": { hooks: {} } })).failures[0], /must start with \.\/ .*Codex ignores it/);
+  assert.match(codexHooksFiles(plugin({ ".codex-plugin/plugin.json": { hooks: "./../h.json" } })).failures[0], /must start with \.\/ and stay inside the plugin/);
+  assert.match(codexHooksFiles(plugin({ ".codex-plugin/plugin.json": { hooks: "./hooks/none.json" } })).failures[0], /does not exist$/);
+  assert.match(codexHooksFiles(plugin({ ".codex-plugin/plugin.json": { hooks: { hooks: {} } } })).failures[0], /by path only$/);
+});
+
+test("codex-shape: malformed JSON in the manifest or the hooks file fails, it never throws", () => {
+  assert.match(checkCodexShape(plugin({ ".codex-plugin/plugin.json": "{not json" })).failures[0], /^\.codex-plugin\/plugin\.json: not JSON/);
+  assert.match(checkCodexShape(plugin({ "hooks/hooks.json": "{not json" })).failures[0], /^hooks\/hooks\.json: not JSON .*drops the whole file$/);
+  assert.match(checkCodexShape(plugin({ "hooks/hooks.json": "[]" })).failures[0], /not a JSON object/);
+  assert.match(checkCodexShape(plugin({ "hooks/hooks.json": { hooks: [] } })).failures[0], /hooks is not an object/);
+});
+
+test("codex-shape CLI: exit 1 and fail lines on a failing fixture, exit 0 on a passing plugin, exit 2 with no argument", () => {
+  const bad = spawnSync(process.execPath, [CLI, join(FIXTURES, "top-level-modules")], { encoding: "utf8" });
+  assert.equal(bad.status, 1);
+  assert.match(bad.stdout, /^fail: top-level-modules \(hooks\/hooks\.json\)\n  fail: .*"modules"/);
+  const good = spawnSync(process.execPath, [CLI, plugin({ "hooks/hooks.json": { hooks: { Stop: [{ hooks: [cmd("s.mjs")] }] } } })], { encoding: "utf8" });
+  assert.equal(good.status, 0, good.stdout);
+  assert.equal(spawnSync(process.execPath, [CLI], { encoding: "utf8" }).status, 2);
+});

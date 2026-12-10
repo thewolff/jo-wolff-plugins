@@ -551,6 +551,12 @@ spawned process, the OMP adapter's handlers, the band's data, view, query and ac
 `bash e2e/live-run.sh --no-live` replays the eighteen `evals/*.scenario.json` offline. `claude
 plugin test` runs the band mod itself (`mods/band/tests/band.test.tsx`).
 
+## Changes in 0.6.2
+
+Codex packaging only: `.codex-plugin/plugin.json` points Codex at `hooks/hooks.codex.json`,
+`hooks/hooks.json` without the `modules` key Codex rejects. Claude Code and OMP are unchanged.
+See [CHANGELOG.md](CHANGELOG.md).
+
 ## Changes in 0.6.1
 
 Docs only. The description ends "Type back to get what was held." everywhere it appears, which

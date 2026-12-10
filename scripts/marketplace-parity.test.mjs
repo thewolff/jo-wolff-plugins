@@ -25,7 +25,7 @@ test("both marketplace files list the same plugins", () => {
   );
 });
 
-test("each plugin has one description: the same in both marketplace files and in its plugin.json, .omp-plugin/plugin.json and package.json", () => {
+test("each plugin has one description: the same in both marketplace files and in its plugin.json, .omp-plugin/plugin.json, .codex-plugin/plugin.json and package.json", () => {
   const omp = new Map(entries(".omp-plugin/marketplace.json").map((p) => [p.name, p]));
   const drift = [];
   for (const entry of entries(".claude-plugin/marketplace.json")) {
@@ -34,7 +34,7 @@ test("each plugin has one description: the same in both marketplace files and in
     if (other && other.description !== want) drift.push(`${entry.name}: .omp-plugin/marketplace.json`);
     if (other && other.source !== entry.source) drift.push(`${entry.name}: .omp-plugin/marketplace.json source ${other.source}, not ${entry.source}`);
     const dir = entry.source.replace(/^\.\//, "");
-    for (const manifest of [".claude-plugin/plugin.json", ".omp-plugin/plugin.json", "package.json"]) {
+    for (const manifest of [".claude-plugin/plugin.json", ".omp-plugin/plugin.json", ".codex-plugin/plugin.json", "package.json"]) {
       const path = `${dir}/${manifest}`;
       if (existsSync(at(path)) && json(path).description !== want) drift.push(`${entry.name}: ${path}`);
     }

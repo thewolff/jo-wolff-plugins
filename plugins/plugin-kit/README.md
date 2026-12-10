@@ -150,6 +150,35 @@ registered with the runner, so a runner that gives up at its deadline kills it a
 `dispatch()` underneath returns the raw `{ ok, stdout, stderr, code, error, detail }` for a caller
 that needs the reason with a yes/no.
 
+## Codex shape check
+
+Codex (checked against codex-cli 0.159.3) loads this repository's Claude-format plugins as they
+are, but reads their hooks files more strictly than Claude Code. `lib/codex-shape.mjs` reads the
+hooks file Codex will load for a plugin, which is the `hooks` path in `.codex-plugin/plugin.json`
+when there is one and `hooks/hooks.json` otherwise, and applies four rules in order:
+
+1. A top-level key other than `description` and `hooks` fails: Codex drops the whole file.
+2. An event Codex does not have (`PostToolUseFailure`, `PostModelSwitch`, …) is a warning, and
+   its handlers are not read further, because Codex never runs them.
+3. For an event Codex has, a handler key outside Codex's command-handler fields fails. `args`
+   fails because Codex would run the bare command; `if` fails because Codex would run the handler
+   on every match. A field of the wrong type fails, because Codex drops the whole file over it.
+4. A Codex-only hooks file that differs from `hooks/hooks.json` other than by dropping the
+   top-level keys rule 1 rejects fails.
+
+```
+node lib/codex-shape.mjs plugins/<name> [plugins/<other> ...]
+```
+
+prints `pass` or `fail` per plugin with each failure and warning, and exits 1 on any failure.
+`test/codex-shape.test.mjs` covers each rule and the three failing fixtures under
+`test/fixtures/codex-shape/`; the repository test `scripts/codex-shape.test.mjs` runs the check
+over every marketplace plugin and pins the warnings. A plugin whose `hooks/hooks.json` needs a key
+Codex rejects (brb and ledger keep `modules` for their Claude Code mods) ships
+`.codex-plugin/plugin.json` with `"hooks": "./hooks/hooks.codex.json"` and that file beside it.
+The check says whether Codex will load the file and run what it says. It does not say the hooks
+behave correctly under Codex.
+
 ## Agents
 
 Two agents load from `agents/` (by the plugin-agent convention; nothing registers them), as
@@ -159,7 +188,7 @@ Two agents load from `agents/` (by the plugin-agent convention; nothing register
 | Agent | When | What it does | Tools, model |
 |---|---|---|---|
 | `cross-lab-reviewer` | a plugin branch is built and its suites pass, before a PR | needs a `Threat model:` line in the invoking prompt and asks for it otherwise; runs a preflight (execute authorization, permission, containment, output path), reviews one snapshot of the head commit written blob by blob with `git cat-file`, and sends the range `<base>..<head sha>` to OpenAI Codex with `codex exec --sandbox read-only` and the release review brief: security first inside the threat model (hook command parsing, fail-open paths), each prior finding marked closed, partial or open, the env-only failure set (tests failing in the credential-free run, stated as `exact` or `same major` to the CI node pin), the `/Users/<name>` path scrub, a `worst_case` and a `new-mechanism` line per finding, and a `Verdict: ship`, `ship-with-limits` or `fix-first` line under the review budget (see "Review budget"); writes `~/agent-scratch/<repo>/<plugin>/REVIEW-<version>-codex.md` (a `-round<N>` suffix when one exists) with its triage of each finding and the effective verdict | Read, Grep, Glob, Bash, Write; sonnet |
-| `release-gate` | before a version bump, PR or publish | runs a preflight (execute authorization, permission, containment) and checks one snapshot of the head commit written blob by blob with `git cat-file`, reporting pass, fail or unavailable per check with command and output: the CI node pin from the workflow job that runs the plugin's tests, the path scrub, the version across `plugin.json`, `package.json` and both marketplace entries (`.claude-plugin/marketplace.json` and `.omp-plugin/marketplace.json`; a plugin missing from either fails) plus the three release texts ledger's `gate check` `docs` row wants for it (a `CHANGELOG.md` entry, a README release heading, the root README naming the plugin, never its version), `node --test` in a credential-free environment, and the README against the plugin's hooks, skills and agents. `ledger gate check` is reported `unavailable` and never run: it checks live `HEAD`, not the captured sha, so the gate line is `fail` until ledger takes a pinned sha | Read, Grep, Glob, Bash; haiku |
+| `release-gate` | before a version bump, PR or publish | runs a preflight (execute authorization, permission, containment) and checks one snapshot of the head commit written blob by blob with `git cat-file`, reporting pass, fail or unavailable per check with command and output: the CI node pin from the workflow job that runs the plugin's tests, the path scrub, the version across `plugin.json`, `.omp-plugin/plugin.json` and `.codex-plugin/plugin.json` where present, `package.json` and both marketplace entries (`.claude-plugin/marketplace.json` and `.omp-plugin/marketplace.json`; a plugin missing from either fails) plus the three release texts ledger's `gate check` `docs` row wants for it (a `CHANGELOG.md` entry, a README release heading, the root README naming the plugin, never its version), `node --test` in a credential-free environment, and the README against the plugin's hooks, skills and agents. `ledger gate check` is reported `unavailable` and never run: it checks live `HEAD`, not the captured sha, so the gate line is `fail` until ledger takes a pinned sha | Read, Grep, Glob, Bash; haiku |
 
 Both agents run code from the checkout (the suites) only when the prompt
 that invokes them carries `execute: <sha>` naming the full head sha, which the agent derives
@@ -394,6 +423,12 @@ The template is the reference copy: `test/prune-template.test.mjs` drives it, im
 template-following `plugins/*/scripts/prune.mjs` to check the symlink skip and the dry-run
 totals, and its drift guard checks every copy for the contract line, the usage line and the
 rotation.
+
+## Changes in 0.4.4
+
+`lib/codex-shape.mjs` checks the hooks file Codex will load for a plugin (see *Codex shape
+check*). The `release-gate` agent's version match reads `.codex-plugin/plugin.json` when the
+plugin has one.
 
 ## Changes in 0.4.3
 

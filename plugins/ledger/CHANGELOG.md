@@ -4,6 +4,22 @@ All notable changes to ledger are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Entries before 0.2.1 are the
 "Changes" section of the README (one line per version).
 
+## 0.4.13 - 2026-12-09
+
+### Changed
+
+- Every `hooks/hooks.json` handler is one command string, `node "${CLAUDE_PLUGIN_ROOT}/hooks/<script>.mjs"`,
+  instead of `"command": "node"` with `args`. Claude Code runs both forms the same way; Codex's
+  command handler has no `args` and would run bare `node`.
+
+### Added
+
+- `.codex-plugin/plugin.json` and `hooks/hooks.codex.json`, so Codex loads ledger's hooks.
+  Codex drops a whole hooks file with a top-level key other than `description` and `hooks`, and
+  `hooks/hooks.json` carries `modules` (the pane). `hooks/hooks.codex.json` is
+  `hooks/hooks.json` without `modules`. Claude Code reads neither file. Whether the hooks
+  behave correctly under Codex is not yet proved.
+
 ## 0.4.12 - 2026-11-24
 
 ### Added
