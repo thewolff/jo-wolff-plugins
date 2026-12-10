@@ -1,15 +1,20 @@
 // codex-shape.mjs — does the hooks file Codex will load for a plugin say what the plugin means?
 //
-// Pinned to codex-cli 0.159.3 (openai/codex tag rust-v0.159.3, paths under codex-rs/):
+// Pinned to codex-cli 0.175.0 (openai/codex tag rust-v0.175.0, paths under codex-rs/):
 //   - Codex reads `.codex-plugin/plugin.json`, else `.claude-plugin/plugin.json`
-//     (utils/plugins/src/plugin_namespace.rs). A `hooks` entry there, a `./`-relative path or a
-//     list of them, replaces the default `hooks/hooks.json` (core-plugins/src/loader.rs
-//     `load_plugin_hooks`; a path not starting `./` is ignored, manifest.rs `resolve_manifest_path`).
+//     (exec-server-protocol/src/protocol.rs:56-60, utils/plugins/src/plugin_namespace.rs:38-75).
+//     A `hooks` entry there, a `./`-relative path or a list of them, replaces the default
+//     `hooks/hooks.json` (core-plugins/src/loader.rs:1185-1252 `load_plugin_hooks`; a path not
+//     starting `./` is ignored, core-plugins/src/manifest.rs:607-623). A root `plugin.json` with an
+//     Agent Plugins `$schema` outranks both and is not modelled here: no plugin in this repository
+//     has one.
 //   - The hooks file allows only `description` and `hooks` at the top level; anything else fails
-//     the parse and Codex drops the whole file (config/src/hook_config.rs `HooksFile`,
+//     the parse and Codex drops the whole file (config/src/hook_config.rs:14-20 `HooksFile`,
 //     deny_unknown_fields).
-//   - The event map has exactly the 12 events in CODEX_EVENTS and ignores any other key.
-//   - A command handler has exactly the fields in COMMAND_FIELDS; any other key is ignored. So
+//   - The event map has exactly the 14 events in CODEX_EVENTS and ignores any other key
+//     (protocol/src/hooks.rs:9-37).
+//   - A command handler has exactly the fields in COMMAND_FIELDS (protocol/src/hooks.rs:154-178);
+//     any other key is ignored. So
 //     `args` leaves Codex running the bare command, and `if` leaves the handler running on every
 //     match. A field of the wrong type fails the parse, which also drops the whole file.
 //
@@ -27,14 +32,14 @@ import { isDeepStrictEqual } from "node:util";
 import { pathToFileURL } from "node:url";
 
 export const CODEX_EVENTS = Object.freeze([
-  "PreToolUse", "PermissionRequest", "PostToolUse", "PreCompact", "PostCompact", "SessionStart",
+  "PreModelRequest", "PostModelRequest", "PreToolUse", "PermissionRequest", "PostToolUse", "PreCompact", "PostCompact", "SessionStart",
   "SessionEnd", "UserPromptSubmit", "SubagentStart", "SubagentStop", "Stop", "Interrupt",
 ]);
 
 const TOP_LEVEL = new Set(["description", "hooks"]);
 const DEFAULT_HOOKS = "hooks/hooks.json";
 
-/** The command handler's fields and the JSON type each must have (hook_config.rs, `Command`). */
+/** The command handler's fields and the JSON type each must have (protocol/src/hooks.rs, `Command`). */
 const COMMAND_FIELDS = Object.freeze({
   type: "string",
   command: "string",
@@ -43,6 +48,7 @@ const COMMAND_FIELDS = Object.freeze({
   timeout: "uint",
   async: "boolean",
   statusMessage: "string",
+  onFailure: ["continue", "block"],
   additionalContextLimit: "uint",
 });
 
@@ -53,7 +59,9 @@ const IGNORED_KEY_REASON = {
 };
 
 const isType = (value, type) =>
-  type === "uint" ? Number.isInteger(value) && value >= 0 : typeof value === type;
+  Array.isArray(type) ? type.includes(value) : type === "uint" ? Number.isInteger(value) && value >= 0 : typeof value === type;
+const typeName = (type) =>
+  Array.isArray(type) ? `one of ${type.map((t) => JSON.stringify(t)).join(", ")}` : type === "uint" ? "a non-negative integer" : `a ${type}`;
 
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
@@ -100,7 +108,7 @@ function checkHandler(at, h, failures) {
   for (const [key, value] of Object.entries(h)) {
     const type = COMMAND_FIELDS[key];
     if (!type) failures.push(`${at}: key ${JSON.stringify(key)}: ${IGNORED_KEY_REASON[key] ?? "not a Codex command-handler field, so Codex ignores it"}`);
-    else if (key !== "command" && !isType(value, type)) failures.push(`${at}.${key}: not a ${type === "uint" ? "non-negative integer" : type}; Codex drops the whole file`);
+    else if (key !== "command" && !isType(value, type)) failures.push(`${at}.${key}: not ${typeName(type)}; Codex drops the whole file`);
   }
 }
 

@@ -29,9 +29,20 @@ function plugin(files) {
   return dir;
 }
 
-test("codex-shape: the event list is Codex 0.159.3's twelve", () => {
-  assert.equal(CODEX_EVENTS.length, 12);
+test("codex-shape: the event list is Codex 0.175.0's fourteen", () => {
+  assert.equal(CODEX_EVENTS.length, 14);
+  for (const e of ["PreModelRequest", "PostModelRequest"]) assert.ok(CODEX_EVENTS.includes(e), e);
   for (const e of ["PostToolUseFailure", "PostModelSwitch", "Notification"]) assert.ok(!CODEX_EVENTS.includes(e), e);
+});
+
+test("codex-shape rule 3 (0.175.0): PreModelRequest and PostModelRequest are read; onFailure must be continue or block", () => {
+  const ok = plugin({ "hooks/hooks.json": { hooks: { PreModelRequest: [{ hooks: [{ ...cmd("a.mjs"), onFailure: "block" }] }], PostModelRequest: [{ hooks: [{ ...cmd("b.mjs"), onFailure: "continue" }] }] } } });
+  assert.deepEqual([checkCodexShape(ok).failures, checkCodexShape(ok).warnings], [[], []]);
+  const bad = plugin({ "hooks/hooks.json": { hooks: { PreModelRequest: [{ hooks: [{ ...cmd("a.mjs"), onFailure: "never" }, { ...cmd("b.mjs"), args: ["x"] }] }] } } });
+  assert.deepEqual(checkCodexShape(bad).failures, [
+    'hooks/hooks.json: hooks.PreModelRequest[0].hooks[0].onFailure: not one of "continue", "block"; Codex drops the whole file',
+    "hooks/hooks.json: hooks.PreModelRequest[0].hooks[1]: key \"args\": Codex's command handler has no `args`, so it would run the bare command",
+  ]);
 });
 
 test("codex-shape fixture: a top-level modules key fails rule 1", () => {

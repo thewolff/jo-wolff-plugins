@@ -152,7 +152,7 @@ that needs the reason with a yes/no.
 
 ## Codex shape check
 
-Codex (checked against codex-cli 0.159.3) loads this repository's Claude-format plugins as they
+Codex (checked against codex-cli 0.175.0) loads this repository's Claude-format plugins as they
 are, but reads their hooks files more strictly than Claude Code. `lib/codex-shape.mjs` reads the
 hooks file Codex will load for a plugin, which is the `hooks` path in `.codex-plugin/plugin.json`
 when there is one and `hooks/hooks.json` otherwise, and applies four rules in order:

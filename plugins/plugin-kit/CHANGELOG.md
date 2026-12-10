@@ -8,7 +8,7 @@ the README's "Changes in" sections.
 
 ### Added
 
-- `lib/codex-shape.mjs`: the Codex shape check, pinned to codex-cli 0.159.3. It reads the hooks
+- `lib/codex-shape.mjs`: the Codex shape check, pinned to codex-cli 0.175.0. It reads the hooks
   file Codex will load for a plugin (`.codex-plugin/plugin.json` `hooks`, else
   `hooks/hooks.json`) and applies four rules in order: a top-level key other than
   `description` and `hooks` fails (Codex drops the whole file); an event Codex lacks is a

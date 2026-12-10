@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { checkCodexShape } from "../plugins/plugin-kit/lib/codex-shape.mjs";
 
-// Codex 0.159.3 loads this repository's plugins as they are, but it drops a whole hooks file over
+// Codex 0.175.0 loads this repository's plugins as they are, but it drops a whole hooks file over
 // one key it does not allow (brb's and ledger's `modules`) and runs a handler's bare command when
 // it has `args` (ledger, before 0.4.13). plugin-kit's shape check (lib/codex-shape.mjs) reads the
 // file Codex will load for each plugin; this runs it over every plugin in the marketplace, so a
