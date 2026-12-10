@@ -54,6 +54,9 @@ const COMMAND_FIELDS = Object.freeze({
 });
 
 /** Why a key Codex ignores changes what the handler does, for the keys plugins have used. */
+/** The command fields declared Option<…> (protocol/src/hooks.rs:154-178): null is accepted. */
+const NULLABLE = new Set(["commandWindows", "command_windows", "timeout", "statusMessage", "onFailure", "additionalContextLimit"]);
+
 const IGNORED_KEY_REASON = {
   args: "Codex's command handler has no `args`, so it would run the bare command",
   if: "Codex ignores `if`, so the handler would run on every match, not only the ones the condition selects",
@@ -106,10 +109,12 @@ function checkHandler(at, h, failures) {
   if (!isObject(h)) return failures.push(`${at}: not an object; Codex drops the whole file`);
   if (h.type !== "command") return failures.push(`${at}: type ${JSON.stringify(h.type)}; this check accepts command handlers only`);
   if (typeof h.command !== "string" || h.command.trim() === "") failures.push(`${at}: command is missing or not a non-empty string; Codex drops the whole file`);
+  if ("commandWindows" in h && "command_windows" in h) failures.push(`${at}: both commandWindows and command_windows; they are one field to Codex, which drops the whole file over the duplicate`);
   for (const [key, value] of Object.entries(h)) {
     const type = COMMAND_FIELDS[key];
     if (!type) failures.push(`${at}: key ${JSON.stringify(key)}: ${IGNORED_KEY_REASON[key] ?? "not a Codex command-handler field, so Codex ignores it"}`);
-    else if (key !== "command" && !isType(value, type)) failures.push(`${at}.${key}: not ${typeName(type)}; Codex drops the whole file`);
+    // Option<…> fields accept null; `async` (a bool with a default) and `command` do not.
+    else if (key !== "command" && !(value === null && NULLABLE.has(key)) && !isType(value, type)) failures.push(`${at}.${key}: not ${typeName(type)}; Codex drops the whole file`);
   }
 }
 
@@ -120,6 +125,9 @@ function checkFile(rel, json, failures, warnings) {
   for (const key of Object.keys(json)) {
     if (!TOP_LEVEL.has(key)) failures.push(`${rel}: top-level key ${JSON.stringify(key)}; Codex allows only description and hooks and drops the whole file`);
   }
+  // description is Option<String>; hooks has a default but is not optional, so null fails.
+  if (json.description !== undefined && json.description !== null && typeof json.description !== "string") failures.push(`${rel}: description: not a string; Codex drops the whole file`);
+  if (json.hooks === null) return failures.push(`${rel}: hooks is not an object; Codex drops the whole file`);
   const events = json.hooks ?? {};
   if (!isObject(events)) return failures.push(`${rel}: hooks is not an object; Codex drops the whole file`);
   for (const [event, groups] of Object.entries(events)) {
@@ -137,6 +145,7 @@ function checkFile(rel, json, failures, warnings) {
       const at = `${rel}: hooks.${event}[${g}]`;
       if (!isObject(group)) return failures.push(`${at}: not an object; Codex drops the whole file`);
       if (group.matcher != null && typeof group.matcher !== "string") failures.push(`${at}.matcher: not a string; Codex drops the whole file`);
+      if (group.hooks === null) return failures.push(`${at}.hooks: not a list; Codex drops the whole file`);
       const handlers = group.hooks ?? [];
       if (!Array.isArray(handlers)) return failures.push(`${at}.hooks: not a list; Codex drops the whole file`);
       handlers.forEach((h, i) => checkHandler(`${at}.hooks[${i}]`, h, failures));
@@ -163,7 +172,9 @@ export function checkCodexShape(dir) {
     }
     checkFile(rel, read.value, failures, warnings);
     // Rule 4: a Codex-only file is hooks.json with only the top-level keys Codex rejects removed.
-    if (rel === DEFAULT_HOOKS) continue;
+    // Only a file named by .codex-plugin/plugin.json is a Codex-only copy; a path in the Claude
+    // manifest is read by both hosts and mirrors nothing.
+    if (rel === DEFAULT_HOOKS || manifest !== ".codex-plugin/plugin.json") continue;
     // A Codex-only file exists only to mirror hooks/hooks.json, so a missing source is a failure,
     // never a skip: without it Claude Code loads none of the plugin's hooks or mods.
     if (!existsSync(join(dir, DEFAULT_HOOKS))) {

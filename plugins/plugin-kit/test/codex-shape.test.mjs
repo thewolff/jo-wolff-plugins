@@ -171,3 +171,19 @@ test("codex-shape CLI: exit 1 and fail lines on a failing fixture, exit 0 on a p
   assert.equal(good.status, 0, good.stdout);
   assert.equal(spawnSync(process.execPath, [CLI], { encoding: "utf8" }).status, 2);
 });
+
+test("codex-shape rule 4 (R13): a hooks file named by the Claude manifest itself is not a Codex-only copy, so hooks/hooks.json may be absent", () => {
+  const dir = plugin({ ".claude-plugin/plugin.json": { name: "p", hooks: "./hooks/shared.json" }, "hooks/shared.json": { hooks: { Stop: [{ hooks: [cmd("s.mjs")] }] } } });
+  assert.deepEqual(checkCodexShape(dir).failures, []);
+});
+
+test("codex-shape (R14): fields are judged as Codex's deserializer reads them", () => {
+  const fails = (hooksFile) => checkCodexShape(plugin({ "hooks/hooks.json": hooksFile })).failures;
+  assert.match(fails({ description: 3, hooks: {} })[0], /description: not a string/);
+  assert.deepEqual(fails({ description: null, hooks: {} }), []);
+  assert.match(fails({ hooks: null })[0], /hooks is not an object/);
+  assert.match(fails({ hooks: { Stop: [{ hooks: null }] } })[0], /hooks\.Stop\[0\]\.hooks: not a list/);
+  assert.deepEqual(fails({ hooks: { Stop: [{ matcher: null, hooks: [{ ...cmd("s.mjs"), timeout: null, statusMessage: null, commandWindows: null, additionalContextLimit: null, onFailure: null }] }] } }), []);
+  assert.match(fails({ hooks: { Stop: [{ hooks: [{ ...cmd("s.mjs"), commandWindows: "a", command_windows: "b" }] }] } })[0], /both commandWindows and command_windows/);
+  assert.match(fails({ hooks: { Stop: [{ hooks: [{ ...cmd("s.mjs"), async: null }] }] } })[0], /async: not a boolean/);
+});
