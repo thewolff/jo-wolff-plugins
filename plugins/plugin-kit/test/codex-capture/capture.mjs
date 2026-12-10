@@ -8,9 +8,12 @@
 //   CODEX_HOME=<throwaway home> REAL_CODEX_HOME=~/.codex node capture.mjs run --out <fixtures dir>
 //       runs the capture sessions and writes the redacted fixtures and coverage.md to <out>, which
 //       must be ../fixtures/codex-0.175.0 and must not exist or be empty (nothing is overwritten).
-//   CODEX_HOME=<throwaway home> node capture.mjs dispose
-//       before logout: overwrites, byte for byte, every copy of the throwaway login's own values
-//       found anywhere under the temp folder except auth.json itself; prints the files it changed.
+//   CODEX_HOME=<throwaway home> node capture.mjs finalize [--log <file>]...
+//       the cleanup: overwrites every copy of the login's values inside the throwaway home (never
+//       outside it), runs `codex logout`, overwrites a leftover auth.json only when it really is
+//       <home>/auth.json, checks the home and the log files, and prints the values' SHA-256 digests
+//   CAPTURE_SECRET_DIGESTS=<digests> node capture.mjs logscan <file>...
+//       after the home is gone: exits 1 naming any file that holds a login value
 //       Exit 0: every item captured. Exit 3: some item was not (coverage.md names it). Exit 1: a
 //       setup failure. Exit 2: refused (CODEX_HOME missing, or it is REAL_CODEX_HOME or inside it).
 //
@@ -30,12 +33,12 @@
 if (process.env.NODE_TEST_CONTEXT) process.exit(0);
 
 import { spawnSync } from "node:child_process";
-import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { analyze } from "./analyze.mjs";
-import { filesContaining, keepExecLines, makeRedactor, scrubSecrets, secretLeaves } from "./redact.mjs";
+import { containsDigest, digestsOf, filesContaining, keepExecLines, makeRedactor, scrubSecrets, secretLeaves } from "./redact.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 // The one place fixtures may be written: this folder's sibling, named for the Codex version.
@@ -50,6 +53,18 @@ function die(code, msg) {
   process.exit(code);
 }
 
+// --- Log scan --------------------------------------------------------------------------------
+// `logscan <file>...` with CAPTURE_SECRET_DIGESTS (from finalize) runs after the throwaway home is
+// gone, so it comes before the guard. Exit 1 names each file that holds a login value.
+if (process.argv[2] === "logscan") {
+  let digests = [];
+  try { digests = JSON.parse(process.env.CAPTURE_SECRET_DIGESTS || "[]"); } catch { die(1, "logscan: CAPTURE_SECRET_DIGESTS is not JSON"); }
+  const hits = process.argv.slice(3).filter((f) => existsSync(f) && containsDigest(readFileSync(f), digests));
+  if (hits.length) die(1, `logscan: a login value is in ${hits.join(", ")}`);
+  console.log(`logscan: ${process.argv.length - 3} file(s) checked against ${digests.length} login value(s); none found`);
+  process.exit(0);
+}
+
 // --- Guard -----------------------------------------------------------------------------------
 const real = resolve(process.env.REAL_CODEX_HOME || join(homedir(), ".codex"));
 if (!process.env.CODEX_HOME) die(2, "CODEX_HOME is not set; run this through codex-capture-run.zsh");
@@ -60,7 +75,9 @@ if (home === realResolved || home.startsWith(`${realResolved}/`)) die(2, `CODEX_
 const version = spawnSync(CODEX, ["--version"], { encoding: "utf8" }).stdout?.trim();
 if (version !== WANT_VERSION) die(1, `codex --version is "${version}", not "${WANT_VERSION}"`);
 
-const root = join(dirname(home), "capture-work");
+// Everything the capture writes lives inside the throwaway home, so cleanup never needs to write
+// anywhere else.
+const root = join(home, "capture-work");
 const market = join(root, "market");
 const plugin = join(market, "probe");
 const raw = join(root, "raw");
@@ -104,6 +121,21 @@ function setup() {
   run(CODEX, ["plugin", "marketplace", "add", market]);
   run(CODEX, ["plugin", "add", "probe@codex-probe"]);
   run(CODEX, ["mcp", "add", "probe", "--", process.execPath, join(HERE, "mcp-echo.mjs"), raw]);
+  // ctx, as Claude Code runs it (~/.claude.json, read only), in this throwaway home only. A failure
+  // is kept in its own words and becomes the transcript item's "missing" reason.
+  let ctxError = null;
+  let argv = ["ctx", "mcp", "serve"];
+  try {
+    const s = JSON.parse(readFileSync(join(homedir(), ".claude.json"), "utf8")).mcpServers?.ctx;
+    if (s?.command) argv = [s.command, ...(s.args ?? [])];
+  } catch { /* the default above */ }
+  const found = spawnSync("/bin/sh", ["-c", 'command -v "$1"', "sh", argv[0]], { encoding: "utf8" });
+  if (found.status !== 0) ctxError = `${argv[0]}: not found on PATH`;
+  else {
+    const r = run(CODEX, ["mcp", "add", "ctx", "--", ...argv], { allowFail: true });
+    if (r.status !== 0) ctxError = `codex mcp add ctx exited ${r.status}: ${(r.stderr || r.stdout).trim()}`;
+  }
+  writeFileSync(join(root, "ctx-setup.json"), JSON.stringify({ argv, error: ctxError }));
   writeFileSync(join(root, "setup.done"), "");
 }
 
@@ -156,7 +188,8 @@ function captureAll() {
     "2. Run the shell command: ls /nonexistent-probe-path   (it fails; that is expected, carry on)",
     "3. Use apply_patch once, in a single patch, to add two new files: probe-a.txt containing the line a, and probe-b.txt containing the line b.",
     "4. Call the probe_echo tool of the probe MCP server with text probe-mcp.",
-    "5. Reply with exactly: probe-main-done",
+    "5. Call the status tool of the ctx MCP server (it only reads).",
+    "6. Reply with exactly: probe-main-done",
   ].join("\n"));
   // 2. Resume, a subagent, and SubagentStop exit 2 once.
   setResponses({ SubagentStop: { id: "substop-exit2", once: true, exitCode: 2, stderr: "probe: before stopping, reply with exactly probe-substop-continued" } });
@@ -246,13 +279,15 @@ function writeFixtures(stage) {
   const lines = piText.split("\n").filter((l) => /probe-skill|probe-role/.test(l)).map((l) => r.text(l.trim()).slice(0, 400));
   w("prompt-input.extract.json", JSON.stringify({ note: "lines of `codex debug prompt-input probe` naming the probe skill or role; the full input is not kept", lines }, null, 2));
 
-  const items = analyze({ records: rs, sessions, mcpCalls, transcriptOf, promptInput: piText, fixture: (f) => names.get(f) ?? f });
+  let ctxSetupError = "ctx setup did not run";
+  try { ctxSetupError = JSON.parse(readFileSync(join(root, "ctx-setup.json"), "utf8")).error; } catch { /* stays as above */ }
+  const items = analyze({ records: rs, sessions, mcpCalls, transcriptOf, promptInput: piText, fixture: (f) => names.get(f) ?? f, ctxSetupError });
   const cell = (v) => String(v).replace(/\|/g, "\\|").replace(/\n/g, " ");
   w("coverage.md", [
     "# Codex 0.175.0 capture coverage", "",
     `Captured ${new Date().toISOString()} by plugins/plugin-kit/test/codex-capture/capture.mjs (${version}).`, "",
     "`observed`: the trigger happened and `result` is the finding (`yes`, `no`, `applied: …`, `failed …`); a `no` is a result, not a gap. `missing`: the trigger never happened or the session gave nothing to judge by; `result` says which. Rerun for those.", "",
-    "The MCP calls go to the probe echo server, not ctx: it saves each request exactly as Codex sent it. ctx itself is proved by the ctx MCP script's live check (plan U9).", "",
+    "The main turn calls both the probe echo server (which saves each request exactly as Codex sent it) and ctx. Only a ctx call record counts for the transcript item; the probe call is recorded as the MCP record shape alone. `not captured`: this capture cannot reach the item at all; the result says where it is owed.", "",
     "| item | what | status | result | evidence |", "|---|---|---|---|---|",
     ...items.map((i) => `| ${i.id} | ${cell(i.what)} | ${i.status} | ${cell(i.result)} | ${cell([i.evidence].flat().join("; ")).slice(0, 300)} |`), "",
   ].join("\n"));
@@ -266,19 +301,45 @@ function writeFixtures(stage) {
 // --- Main ------------------------------------------------------------------------------------
 const [cmd, ...rest] = process.argv.slice(2);
 if (cmd === "smoke") smoke();
-else if (cmd === "dispose") {
+else if (cmd === "finalize") {
+  // The one cleanup step: every write stays inside the throwaway home, the login's values never
+  // leave memory (only their SHA-256 digests are printed, for logscan), and it ends by checking the
+  // home and the given log files. Exit 1 on anything left behind.
+  const logs = rest.filter((_, i) => rest[i - 1] === "--log");
+  const authPath = join(home, "auth.json");
   const secrets = loginSecrets();
-  if (!secrets.length) { console.log("dispose: no auth.json values to look for"); process.exit(0); }
-  const changed = scrubSecrets(dirname(home), secrets, [join(home, "auth.json")]);
-  for (const f of changed) console.log(`dispose: overwrote the login's values in ${f}`);
-  const again = scrubSecrets(dirname(home), secrets, [join(home, "auth.json")]);
-  if (again.length) die(1, `dispose: the login's values are still in ${again.join(", ")}`);
-  console.log(`dispose: ${changed.length} file(s) held the login's values outside auth.json; none do now`);
+  const r = makeRedactor({ secrets });
+  let failed = false;
+  const changed = secrets.length ? scrubSecrets(home, secrets, [authPath]) : [];
+  console.log(`finalize: overwrote the login's values in ${changed.length} file(s) inside the throwaway home`);
+  const lo = spawnSync(CODEX, ["logout"], { env, encoding: "utf8" });
+  console.log(`finalize: codex logout exited ${lo.status}${(lo.stdout + lo.stderr).trim() ? `: ${r.text((lo.stdout + lo.stderr).trim())}` : ""}`);
+  let st = null;
+  try { st = lstatSync(authPath); } catch { /* gone */ }
+  if (st) {
+    failed = true;
+    // Overwrite only a regular file that really is <home>/auth.json; anything else is refused.
+    if (!st.isFile() || realpathSync(authPath) !== authPath) console.log(`finalize: REFUSED to overwrite ${authPath}: it is not a regular file inside the throwaway home`);
+    else {
+      const b = readFileSync(authPath); b.fill(0x58); writeFileSync(authPath, b);
+      const ok = readFileSync(authPath).every((x) => x === 0x58);
+      console.log(ok ? `finalize: logout left ${authPath}; its contents are now all X` : `finalize: FAILED to overwrite ${authPath}`);
+    }
+  }
+  const left = secrets.length ? scrubSecrets(home, secrets, [], { write: false }) : [];
+  const inLogs = logs.filter((f) => existsSync(f) && filesContaining({ [f]: readFileSync(f, "utf8") }, secrets).length);
+  if (left.length || inLogs.length) { failed = true; console.log(`finalize: a login value is still in: ${[...left, ...inLogs].join(", ")}`); }
+  else console.log(`finalize: no login value remains in the throwaway home${logs.length ? " or the log" : ""}`);
+  console.log(`digests: ${JSON.stringify(digestsOf(secrets))}`);
+  process.exit(failed ? 1 : 0);
 } else if (cmd === "run") {
   const i = rest.indexOf("--out");
   if (i < 0 || !rest[i + 1]) die(1, "usage: capture.mjs run --out <fixtures dir>");
   const out = resolve(rest[i + 1]);
-  if (out !== FIXTURES) die(2, `--out must be ${FIXTURES}; refusing to write anywhere else`);
+  // Compared through real paths, so a link in the way cannot redirect the copy.
+  const realParent = (p) => { try { return realpathSync(dirname(p)); } catch { return null; } };
+  const isLink = (p) => { try { return lstatSync(p).isSymbolicLink(); } catch { return false; } };
+  if (out !== FIXTURES || realParent(out) === null || realParent(out) !== realParent(FIXTURES) || isLink(out)) die(2, `--out must be ${FIXTURES}, reached without links; refusing to write anywhere else`);
   const occupied = () => existsSync(out) && readdirSync(out).length > 0;
   if (occupied()) die(2, `${out} already has files; move them away first (nothing is overwritten)`);
   captureAll();
@@ -294,4 +355,4 @@ else if (cmd === "dispose") {
   const missing = items.filter((x) => x.status === "missing");
   console.log(`\n${items.length} items: ${items.length - missing.length} observed, ${missing.length} missing. Fixtures: ${out}`);
   process.exit(missing.length ? 3 : 0);
-} else die(1, "usage: capture.mjs smoke | capture.mjs run --out <fixtures dir> | capture.mjs dispose");
+} else die(1, "usage: capture.mjs smoke | run --out <fixtures dir> | finalize [--log <file>]... | logscan <file>...");

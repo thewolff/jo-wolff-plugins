@@ -2,7 +2,8 @@
 // Pure functions (and scrubSecrets, the one that writes), imported by capture.mjs and tested by
 // test/codex-capture.test.mjs. `node --test` loading it directly runs nothing.
 
-import { lstatSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { lstatSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 /** Keys whose values are never kept, at any depth: credentials, account identity, opaque blobs. */
@@ -75,21 +76,23 @@ export function filesContaining(files, needles) {
  * Returns the files that held a secret. The one function here that touches the disk; the
  * capture's `dispose` step calls it, and its test runs it on a scratch folder.
  */
-export function scrubSecrets(dir, secrets, skip = []) {
+export function scrubSecrets(dir, secrets, skip = [], { write = true } = {}) {
   const ns = [...new Set(secrets.filter((s) => typeof s === "string" && s.length >= 8))].map((s) => Buffer.from(s));
   const hit = [];
+  const base = realpathSync(dir);
   const walk = (d) => {
     for (const name of readdirSync(d)) {
       const p = join(d, name);
       const st = lstatSync(p);
       if (st.isDirectory()) walk(p);
-      else if (st.isFile() && !skip.includes(p)) {
+      // Links are never followed, and a file whose real path is outside `dir` is never written.
+      else if (st.isFile() && !skip.includes(p) && realpathSync(p).startsWith(`${base}/`)) {
         const buf = readFileSync(p);
         let changed = false;
         for (const n of ns) {
           for (let i = buf.indexOf(n); i !== -1; i = buf.indexOf(n, i + n.length)) { buf.fill(0x58, i, i + n.length); changed = true; }
         }
-        if (changed) { writeFileSync(p, buf); hit.push(p); }
+        if (changed) { if (write) writeFileSync(p, buf); hit.push(p); }
       }
     }
   };
@@ -100,4 +103,19 @@ export function scrubSecrets(dir, secrets, skip = []) {
 /** Only the lines of a codex exec stdout/stderr the capture needs: hook results and the session id. */
 export function keepExecLines(text) {
   return String(text).split("\n").filter((l) => /^\s*hook: /.test(l) || /session id:/i.test(l)).map((l) => l.trim()).join("\n");
+}
+
+/** SHA-256 digests (with each value's length) of the login's values: safe to hand on. */
+export const digestsOf = (secrets) => [...new Set(secrets.filter((s) => typeof s === "string" && s.length >= 8))]
+  .map((s) => ({ len: Buffer.byteLength(s), sha256: createHash("sha256").update(s).digest("hex") }));
+
+/** Whether `text` contains any value whose digest is listed, checking every window of each length. */
+export function containsDigest(text, digests) {
+  const buf = Buffer.from(String(text));
+  for (const { len, sha256 } of digests) {
+    for (let i = 0; i + len <= buf.length; i++) {
+      if (createHash("sha256").update(buf.subarray(i, i + len)).digest("hex") === sha256) return true;
+    }
+  }
+  return false;
 }

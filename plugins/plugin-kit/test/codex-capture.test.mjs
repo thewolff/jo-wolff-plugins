@@ -46,7 +46,7 @@ test("keepExecLines keeps only Codex's hook result lines and the session id", ()
 
 test("gate 1: a transcript holding only the user prompt is not tool-call evidence; structured calls are", () => {
   const promptOnly = JSON.stringify({ type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "Run echo probe-shell-ok, call probe_echo, reply probe-main-done" }] } });
-  assert.deepEqual(transcriptCalls(promptOnly), { shell: false, mcp: false, assistant: false, callTypes: [] });
+  assert.deepEqual(transcriptCalls(promptOnly), { shell: false, mcp: false, ctx: false, assistant: false, callTypes: [] });
   const calls = [
     promptOnly,
     JSON.stringify({ type: "response_item", payload: { type: "function_call", name: "exec_command", arguments: '{"cmd":"echo probe-shell-ok"}' } }),
@@ -146,4 +146,63 @@ test("scrubSecrets: every copy of the login's values is overwritten in place, by
   assert.equal(readFileSync(join(d, "state.sqlite")).length, 4 + secret.length);
   assert.match(readFileSync(join(d, "auth.json"), "utf8"), /opaque-refresh/);
   assert.deepEqual(scrubSecrets(d, [secret], [join(d, "auth.json")]), []);
+});
+
+test("gate 1 (ruling): a probe_echo call record alone does not satisfy the ctx transcript item; a ctx call record does", () => {
+  const shell = JSON.stringify({ type: "response_item", payload: { type: "function_call", name: "exec_command", arguments: '{"cmd":"echo probe-shell-ok"}' } });
+  const probe = JSON.stringify({ type: "response_item", payload: { type: "function_call", name: "mcp__probe__probe_echo", arguments: "{}" } });
+  const ctx = JSON.stringify({ type: "response_item", payload: { type: "function_call", name: "mcp__ctx__status", arguments: "{}" } });
+  const done = JSON.stringify({ type: "response_item", payload: { type: "message", role: "assistant", content: [{ type: "output_text", text: "probe-main-done" }] } });
+  const probeOnly = transcriptCalls([shell, probe, done].join("\n"));
+  assert.equal(probeOnly.ctx, false);
+  assert.equal(probeOnly.mcp, true);
+  assert.equal(transcriptCalls([shell, probe, ctx, done].join("\n")).ctx, true);
+});
+
+test("ruling: ctx that could not be set up is missing with the error's own words; slash-command listings are 'not captured', never captured", () => {
+  const sessions = [{ name: "main", code: 0, last: "probe-main-done", hookLines: [] }];
+  const items = analyze({ records: [], sessions, ctxSetupError: "ctx: command not found", promptInput: "probe-skill probe-role" });
+  const g = byId(items, "gate1.transcript-ctx-call-record");
+  assert.equal(g.status, "missing");
+  assert.match(g.result, /ctx: command not found/);
+  for (const id of ["claims.slash-skills-lists-plugin-skill", "claims.slash-agents-lists-role"]) {
+    assert.equal(byId(items, id).status, "not captured", id);
+    assert.match(byId(items, id).result, /exec cannot run slash commands/);
+  }
+  assert.equal(byId(items, "claims.skill-reaches-prompt").result, "yes");
+});
+
+test("compaction: a compact SessionStart before the PreCompact does not pair; PreCompact with no Codex status line is missing", () => {
+  const sessions = [{ name: "compact", code: 0, last: "probe-compact-1", hookLines: [] }];
+  const start = rec("compact", "SessionStart", { payload: { source: "compact", session_id: SID } });
+  const pre = rec("compact", "PreCompact", { responded: { id: "precompact-sysmsg" } });
+  const items = analyze({ records: [start, pre], sessions });
+  assert.equal(byId(items, "lifecycle.compact-then-SessionStart-compact").result, "no");
+  assert.equal(byId(items, "output.PreCompact.systemMessage").status, "missing");
+  assert.match(byId(items, "output.PreCompact.systemMessage").result, /no hook status/);
+  const withStatus = analyze({ records: [pre, start], sessions: [{ ...sessions[0], hookLines: ["hook: PreCompact Completed"] }] });
+  assert.equal(byId(withStatus, "output.PreCompact.systemMessage").result, "hook status: Completed");
+  assert.equal(byId(withStatus, "lifecycle.compact-then-SessionStart-compact").result, "yes");
+});
+
+test("digests: a login value is found in text by its SHA-256 digest alone; other text is not", async () => {
+  const { containsDigest, digestsOf } = await import("./codex-capture/redact.mjs");
+  const d = digestsOf(["opaque-refresh-ijklmnop", "short"]);
+  assert.equal(d.length, 1);
+  assert.equal(JSON.stringify(d).includes("opaque"), false);
+  assert.equal(containsDigest("log line ... opaque-refresh-ijklmnop ... end", d), true);
+  assert.equal(containsDigest("log line with nothing", d), false);
+});
+
+test("scrubSecrets: a link inside the folder to a file outside it is neither followed nor written", async () => {
+  const { mkdtempSync, readFileSync, symlinkSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { scrubSecrets } = await import("./codex-capture/redact.mjs");
+  const inside = mkdtempSync(join(tmpdir(), "scrub-in-"));
+  const outside = join(mkdtempSync(join(tmpdir(), "scrub-out-")), "o.txt");
+  writeFileSync(outside, "opaque-refresh-ijklmnop");
+  symlinkSync(outside, join(inside, "link"));
+  assert.deepEqual(scrubSecrets(inside, ["opaque-refresh-ijklmnop"]), []);
+  assert.equal(readFileSync(outside, "utf8"), "opaque-refresh-ijklmnop");
 });

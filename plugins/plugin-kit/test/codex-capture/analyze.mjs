@@ -9,7 +9,8 @@
 //               findings (a matcher that does not match is a recorded "no", not a rerun).
 //   - failed:   Codex marked the hook run Failed (from its `hook: <Event> <Status>` lines).
 //   - missing:  the trigger never happened, or the session gave no result to judge by. Rerun.
-// status is "observed" (result holds the finding) or "missing" (result says what did not run).
+// status is "observed" (result holds the finding), "missing" (result says what did not run), or
+// "not captured" (this capture cannot reach it at all; the result says where it is owed).
 
 const CALL_TYPES = /(^|_)(function_call|custom_tool_call|local_shell_call|tool_call|mcp_tool_call)/;
 
@@ -42,7 +43,7 @@ function* objects(text) {
 
 /**
  * Gate 1: the transcript holds structured tool-call records, not just the prompt that asked for
- * them. Returns { shell, mcp, assistant, callTypes }.
+ * them. Returns { shell, mcp (the probe server), ctx, assistant, callTypes }.
  */
 export function transcriptCalls(text) {
   const calls = [];
@@ -55,6 +56,7 @@ export function transcriptCalls(text) {
   return {
     shell: calls.some((c) => body(c).includes("probe-shell-ok")),
     mcp: calls.some((c) => body(c).includes("probe_echo")),
+    ctx: calls.some((c) => /mcp__ctx__|"ctx"/.test(body(c))),
     assistant,
     callTypes: [...new Set(calls.map((c) => c.type))].sort(),
   };
@@ -82,7 +84,7 @@ export function mcpBinding(msg, hook) {
  * @param {string} c.promptInput  `codex debug prompt-input` output
  * @param {(file) => string} c.fixture  the published fixture path for a raw record file
  */
-export function analyze({ records: rs, sessions, mcpCalls = [], transcriptOf = () => null, promptInput = "", fixture = (f) => f }) {
+export function analyze({ records: rs, sessions, mcpCalls = [], transcriptOf = () => null, promptInput = "", fixture = (f) => f, ctxSetupError = null }) {
   const items = [];
   const sess = (n) => sessions.find((s) => s.name === n);
   const ran = (n) => sessionOk(sess(n));
@@ -112,6 +114,7 @@ export function analyze({ records: rs, sessions, mcpCalls = [], transcriptOf = (
     "apply_patch-two-files": (r) => toolName(r) === "apply_patch" && input(r).includes("probe-a.txt") && input(r).includes("probe-b.txt"),
     spawn_agent: (r) => toolName(r) === "spawn_agent",
     mcp: (r) => /probe_echo/.test(toolName(r)),
+    ctx: (r) => /ctx/.test(toolName(r)) && !/probe/.test(toolName(r)),
     "failing-shell": (r) => input(r).includes("nonexistent-probe-path"),
   };
   for (const [k, f] of Object.entries(kinds)) {
@@ -157,9 +160,13 @@ export function analyze({ records: rs, sessions, mcpCalls = [], transcriptOf = (
   const t = last ? transcriptCalls(transcriptOf(last)) : null;
   const mainCalled = star("PreToolUse", kinds.shell).some((r) => r.session === "main") && star("PreToolUse", kinds.mcp).some((r) => r.session === "main");
   push("transcript.exists", "the file at transcript_path exists", rs.some((r) => r.transcript), rs.some((r) => r.transcript?.exists) ? "yes" : "no", last ? [ev(last)] : [], "no hook record carried transcript_path");
-  push("gate1.transcript-tool-records", "transcript holds structured shell and MCP call records and the assistant message", Boolean(t) && mainCalled && ran("main"),
-    t && t.shell && t.mcp && t.assistant ? `yes (call types: ${t.callTypes.join(", ")})` : `no (shell ${t?.shell}, mcp ${t?.mcp}, assistant ${t?.assistant}; call types: ${t?.callTypes.join(", ") || "none"})`,
-    last ? [`${ev(last)} (transcript copy)`] : [], "the main session did not make both calls, or no transcript was copied");
+  // By ruling, the item needs a real ctx call: the server name is part of what is recognised. The
+  // probe call is recorded separately, as the MCP record shape only.
+  const ctxCalled = star("PreToolUse", kinds.ctx).some((r) => r.session === "main");
+  push("gate1.transcript-ctx-call-record", "transcript holds structured shell and ctx MCP call records and the assistant message", !ctxSetupError && Boolean(t) && ctxCalled && ran("main"),
+    t && t.shell && t.ctx && t.assistant ? `yes (call types: ${t.callTypes.join(", ")})` : `no (shell ${t?.shell}, ctx ${t?.ctx}, assistant ${t?.assistant}; call types: ${t?.callTypes.join(", ") || "none"})`,
+    last ? [`${ev(last)} (transcript copy)`] : [], ctxSetupError ? `ctx could not be set up in the throwaway home: ${ctxSetupError}` : "the main session did not call ctx, or no transcript was copied");
+  push("transcript.mcp-record-shape-probe", "MCP tool-call record shape in the transcript, probe server (not a ctx proof)", Boolean(t) && mainCalled && ran("main"), t?.mcp ? "yes" : "no", last ? [`${ev(last)} (transcript copy)`] : [], "the main session did not call probe_echo, or no transcript was copied");
 
   // Gate 2: MCP request context bound to the hook session, per call.
   const echoHooks = star("PreToolUse", kinds.mcp);
@@ -183,7 +190,10 @@ export function analyze({ records: rs, sessions, mcpCalls = [], transcriptOf = (
 
   // Compaction: PreCompact, then a compact-source SessionStart in the same thread.
   const pre = all((r) => r.event === "PreCompact");
-  const paired = pre.filter((p) => all((r) => r.event === "SessionStart" && r.payload?.source === "compact" && r.payload?.session_id === p.payload?.session_id).length);
+  // Records arrive in time order (their files are named by a monotonic clock), so "followed by"
+  // means a later index in the same thread.
+  const at = (r) => rs.indexOf(r);
+  const paired = pre.filter((p) => all((r) => r.event === "SessionStart" && r.payload?.source === "compact" && r.payload?.session_id === p.payload?.session_id && at(r) > at(p)).length);
   const postC = all((r) => r.event === "PostCompact");
   push("lifecycle.PreCompact", "PreCompact payload", pre.length > 0, "yes", pre.slice(0, 2).map(ev), "compaction did not happen (raise the tool output or lower the limit)");
   push("lifecycle.PostCompact", "PostCompact payload", pre.length > 0, postC.length ? "yes" : "no", postC.slice(0, 2).map(ev), "compaction did not happen");
@@ -198,8 +208,11 @@ export function analyze({ records: rs, sessions, mcpCalls = [], transcriptOf = (
   const out = (id, session, responseId, event, effect, conclusive = () => session.split("|").some(ran)) => {
     const fired = rs.filter((r) => r.responded?.id === responseId);
     const statuses = statusOf(session.split("|"), event);
-    if (!fired.length || !conclusive()) {
-      items.push({ id, what: `output ${responseId}`, status: "missing", result: !fired.length ? "the hook never returned this response" : "the session gave no result to judge by", evidence: fired.map(ev) });
+    // With no observable effect of its own (effect === null), Codex's status line is the only
+    // evidence; without one there is nothing to report.
+    const noStatus = effect === null && !statuses.length;
+    if (!fired.length || !conclusive() || noStatus) {
+      items.push({ id, what: `output ${responseId}`, status: "missing", result: !fired.length ? "the hook never returned this response" : noStatus ? "Codex printed no hook status for it, so its handling is unproved" : "the session gave no result to judge by", evidence: fired.map(ev) });
       return;
     }
     const result = statuses.includes("Failed") ? `failed (Codex hook status: ${statuses.join(", ")})` : effect === null ? `hook status: ${statuses.join(", ") || "none printed"}` : `applied: ${effect() ? "yes" : "no"} (hook status: ${statuses.join(", ") || "none printed"})`;
@@ -220,9 +233,13 @@ export function analyze({ records: rs, sessions, mcpCalls = [], transcriptOf = (
     () => !lastOf("ups-block").includes("probe-should-not-run") && !all((r) => r.session === "ups-block" && (r.event === "PreToolUse" || r.event === "Stop")).length,
     () => statusOf(["ups-block"], "UserPromptSubmit").length > 0);
 
-  // Skills and roles shown to the model (the scriptable form of /skills and /agents).
+  // Skills and roles reaching the model's prompt (`codex debug prompt-input`). By ruling, this
+  // supports only that narrower claim; the interactive /skills and /agents screens stay owed.
   const pi = String(promptInput);
-  push("claims.skills-listed", "the plugin skill appears in the model-visible prompt input", pi.length > 0, pi.includes("probe-skill") ? "yes" : "no", ["prompt-input.extract.json"], "codex debug prompt-input printed nothing");
-  push("claims.roles-listed", "the installed agent role appears in the model-visible prompt input", pi.length > 0, pi.includes("probe-role") ? "yes" : "no", ["prompt-input.extract.json"], "codex debug prompt-input printed nothing");
+  push("claims.skill-reaches-prompt", "the plugin skill reaches the model's prompt (codex debug prompt-input)", pi.length > 0, pi.includes("probe-skill") ? "yes" : "no", ["prompt-input.extract.json"], "codex debug prompt-input printed nothing");
+  push("claims.role-reaches-prompt", "the installed agent role reaches the model's prompt (codex debug prompt-input)", pi.length > 0, pi.includes("probe-role") ? "yes" : "no", ["prompt-input.extract.json"], "codex debug prompt-input printed nothing");
+  for (const [id, what] of [["claims.slash-skills-lists-plugin-skill", "the interactive /skills screen lists the plugin skill"], ["claims.slash-agents-lists-role", "the interactive /agents screen lists the installed role"]]) {
+    items.push({ id, what, status: "not captured", result: "not captured: exec cannot run slash commands; owed to the skills and agents live checks (plan U4, U7) or Jo by hand", evidence: [] });
+  }
   return items;
 }
