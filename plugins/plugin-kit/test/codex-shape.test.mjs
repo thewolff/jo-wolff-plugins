@@ -286,5 +286,26 @@ test("codex-shape U2b: declarations without a .codex-plugin manifest fail, becau
     "hooks/hooks.json": { hooks: { Stop: [{ hooks: [cmd("stop.mjs")] }] } },
     "hooks/codex-only-entries.json": [REC],
   });
-  assert.deepEqual(checkCodexShape(dir).failures, ["hooks/codex-only-entries.json: declares Codex-only entries, but no .codex-plugin/plugin.json names a Codex-only hooks file, so Codex never loads them"]);
+  assert.deepEqual(checkCodexShape(dir).failures, ["hooks/codex-only-entries.json: declares Codex-only entries, but Codex loads no Codex-only hooks file for this plugin (only hooks/hooks.json), so it never loads them"]);
+});
+
+test("codex-shape U2b (R15): declarations fail when Codex loads the shared hooks.json instead of a Codex-only file", () => {
+  const NEVER = "hooks/codex-only-entries.json: declares Codex-only entries, but Codex loads no Codex-only hooks file for this plugin (only hooks/hooks.json), so it never loads them";
+  for (const manifest of [{ name: "p" }, { name: "p", hooks: "./hooks/hooks.json" }]) {
+    const dir = declaredPlugin({ entries: [REC] });
+    writeFileSync(join(dir, ".codex-plugin/plugin.json"), JSON.stringify(manifest));
+    // The fixture's hooks.json keeps `modules`, so rule 1 fails it too once Codex loads it.
+    assert.ok(checkCodexShape(dir).failures.includes(NEVER), JSON.stringify(manifest));
+    writeFileSync(join(dir, "hooks/hooks.json"), JSON.stringify({ hooks: { Stop: [{ hooks: [cmd("stop.mjs")] }] } }));
+    assert.deepEqual(checkCodexShape(dir).failures, [NEVER], JSON.stringify(manifest));
+  }
+});
+
+test("codex-shape U2b (R15): a Codex-only file with no hook map still fails each declared entry as missing", () => {
+  for (const doc of [{}, { hooks: null }]) {
+    const dir = declaredPlugin({ entries: [REC] });
+    writeFileSync(join(dir, "hooks/hooks.json"), "{}");
+    writeFileSync(join(dir, "hooks/hooks.codex.json"), JSON.stringify(doc));
+    assert.ok(checkCodexShape(dir).failures.includes(`hooks/codex-only-entries.json: declares PostToolUse "*" ${JSON.stringify(REC.command)}, which hooks/hooks.codex.json does not have`), JSON.stringify(doc));
+  }
 });

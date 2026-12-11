@@ -219,8 +219,12 @@ export function checkCodexShape(dir) {
       failures.push(`${rel}: differs from ${DEFAULT_HOOKS} other than by dropping its top-level keys Codex rejects; make it ${DEFAULT_HOOKS} without them`);
     }
   }
-  if (manifest !== ".codex-plugin/plugin.json" && existsSync(join(dir, DECLARED))) {
-    failures.push(`${DECLARED}: declares Codex-only entries, but no .codex-plugin/plugin.json names a Codex-only hooks file, so Codex never loads them`);
+  // Declared entries live only in a Codex-only file. When Codex loads the shared hooks.json (no
+  // .codex-plugin manifest, one without a hooks entry, or one naming ./hooks/hooks.json), rule 4
+  // never compares anything, so the declarations themselves fail here (R15).
+  const codexOnly = manifest === ".codex-plugin/plugin.json" && files.some((rel) => rel !== DEFAULT_HOOKS);
+  if (!codexOnly && existsSync(join(dir, DECLARED))) {
+    failures.push(`${DECLARED}: declares Codex-only entries, but Codex loads no Codex-only hooks file for this plugin (${files.length ? `only ${files.join(", ")}` : "no hooks file"}), so it never loads them`);
   }
   return { plugin: basename(resolve(dir)), manifest, files, failures, warnings };
 }
@@ -247,8 +251,9 @@ function readDeclared(dir, failures) {
 
 /** The Codex-only file with each declared entry's group removed; failures for a missing entry or script. */
 function withoutDeclared(dir, rel, json, declared, failures) {
-  if (declared.length === 0 || !isObject(json) || !isObject(json.hooks)) return json;
-  const hooks = Object.fromEntries(Object.entries(json.hooks).map(([k, v]) => [k, Array.isArray(v) ? [...v] : v]));
+  if (declared.length === 0 || !isObject(json)) return json;
+  // A file with no hook map has none of the declared entries (R15); each is reported missing.
+  const hooks = isObject(json.hooks) ? Object.fromEntries(Object.entries(json.hooks).map(([k, v]) => [k, Array.isArray(v) ? [...v] : v])) : {};
   for (const e of declared) {
     const name = `${e.event} ${JSON.stringify(e.matcher)}`;
     const groups = Array.isArray(hooks[e.event]) ? hooks[e.event] : [];
@@ -265,7 +270,7 @@ function withoutDeclared(dir, rel, json, declared, failures) {
       failures.push(`${DECLARED}: ${name} runs ${script}, which is not a file in the plugin`);
     }
   }
-  return { ...json, hooks };
+  return isObject(json.hooks) ? { ...json, hooks } : json;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
