@@ -1,7 +1,7 @@
 # Plan: run Jo's jo-wolff-plugins, hooks and MCP servers in Codex
 
 Shared task #1 in the Band room. Branch `codex-parity-strategy`, cut from `origin/main` at `2b9522d`.
-Author: Plan Author. Status: v6, the plan repair cycle (shared task #6). v2 applied the R1 ruling, v3 the Plan Reviewer's R2–R5, v4 R6 and the D11 ruling, and v5 corrected R2 and R7. v6 replaces transcript-read tool history with a hook-recorded tool log (Jo's decision, 2026-12-10, "Record calls from hooks"), records the rulings made since `f6fce2e`, and marks the U1 questions the captures settled. Changed lines are marked (v6).
+Author: Plan Author. Status: v6, the plan repair cycle (shared task #6). v2 applied the R1 ruling, v3 the Plan Reviewer's R2–R5, v4 R6 and the D11 ruling, and v5 corrected R2 and R7. v6 replaces transcript-read tool history with a hook-recorded tool log (Jo's decision, 2026-12-10, "Record calls from hooks"), records the rulings made since `f6fce2e`, and marks the U1 questions the captures settled. Changed lines are marked (v6). v7 (Jo's second revision, scoped to the Plan Reviewer's R8–R14 on task #6) is marked (v7, Rn).
 
 (v6) **The target is codex-cli 0.175.0** (D7, ruling since `f6fce2e`). Codex behaviour that later units rely on is settled by the U1 captures of 0.175.0, cited by fixture file under **U1 results** below. The paragraph that follows is the v1 basis, kept for its source receipts. Where a capture contradicts it, the capture wins.
 
@@ -257,7 +257,7 @@ U1 ran twice on codex-cli 0.175.0. Run 1 is `plugins/plugin-kit/test/fixtures/co
 | A compaction runs PreCompact, then SessionStart with source `compact` in the same thread | yes | `plugins/plugin-kit/test/fixtures/codex-0.175.0-run2/records/compact/011-PreCompact-claude-root.json`; `plugins/plugin-kit/test/fixtures/codex-0.175.0-run2/records/compact-2/` |
 | A plugin skill and an installed agent role reach the model's prompt | yes | `plugins/plugin-kit/test/fixtures/codex-0.175.0-run2/prompt-input.extract.json` |
 | The transcript records tool calls structurally | no: each call is an `exec` call whose JavaScript input names the real tool. Replaced by the hook-recorded tool log (Jo, 2026-12-10). | `plugins/plugin-kit/test/fixtures/codex-0.175.0-run2/coverage.md`, "By hand: ctx transcript item"; `plugins/plugin-kit/test/fixtures/codex-0.175.0-run2/records/main/041-Stop-claude-root.transcript.jsonl`, lines 35 and 38 |
-| A signal only Codex sends, for U3's detection | `turn_id` and `model` are on every Codex hook payload captured | `plugins/plugin-kit/test/fixtures/codex-0.175.0-run2/records/main/009-PostToolUse-m=_.json` |
+| A signal only Codex sends, for U3's detection | (v7, R8) `turn_id` is **not** on every payload: SessionStart and SessionEnd lack it (`plugins/plugin-kit/test/fixtures/codex-0.175.0-run2/records/smoke/001-SessionStart-plugin-root.json`, `records/main/042-SessionEnd-claude-root.json`). The `PLUGIN_ROOT` environment variable is set for every captured Codex hook, across all 12 events in both runs (each record's `envNames`; for example `plugins/plugin-kit/test/fixtures/codex-0.175.0-run2/records/smoke/001-SessionStart-plugin-root.json`). | as listed |
 
 **Still open after U1, not reopened here:**
 - the interactive `/skills` and `/agents` screens, which `exec` cannot run (`plugins/plugin-kit/test/fixtures/codex-0.175.0-run2/coverage.md`, rows `claims.slash-*`, "not captured"). They are owed to U4 and U7's live checks.
@@ -302,6 +302,7 @@ This is a change to already-built U2, made by the manager's ruling in the plan r
   - A fixture declaring an entry that `hooks.codex.json` lacks fails.
   - brb and ledger, which declare nothing, give the same rule 4 result as before.
   - output-types and ctx-watch pass with the recorder declared.
+  - (v7, R14) A declared entry whose script path is not a file in the plugin fails.
 - **Must stay true:**
   - U2's rules 1–3 and their existing fixtures are unchanged.
   - A plugin without `codex-only-entries.json` is checked exactly as before.
@@ -311,19 +312,24 @@ This is a change to already-built U2, made by the manager's ruling in the plan r
 Blocked by U1 and its plan-repair gate. (v6) Its recorder registration needs U2b.
 
 - **Changes:** `plugins/plugin-kit/lib/harness.mjs` (D10), with these accessors:
-  - **Detection (v6):** Codex is detected by `turn_id` being present in the hook payload. Every captured Codex payload carries it (U1 results). U3's test shows no existing Claude fixture in the repository carries it.
+  - **Detection (v7, R8):** Codex is detected by the `PLUGIN_ROOT` environment variable being set for the hook process, not by a payload field. `turn_id` is absent from Codex SessionStart and SessionEnd payloads (**U1 results**). `PLUGIN_ROOT` is set for every captured Codex hook on every event.
+    - *Unverified:* that Claude Code does not set `PLUGIN_ROOT` for plugin hooks. U3's first step settles it with a negative control: one captured Claude Code plugin hook environment for SessionStart, a tool event, Stop and SessionEnd, from the `claude -p --plugin-dir` live run `AGENTS.md` item 5 already requires.
+    - If Claude Code does set it, U3 stops and reports to the manager. No other signal is guessed.
   - **`apply_patch`:** the file paths a call touches, every one of them.
   - **Shell:** the command from either harness's shell-tool input.
   - **(v6) `collaborationspawn_agent`:** the spawned agent's brief, from `tool_input.message`, once U6a's first step shows it is readable.
   - **Last message:** `last_assistant_message` on Codex, or the transcript read on Claude Code.
   - **(v6) History:** on Codex, the session's recorded tool calls, read from the tool log below. Each is normalised to one record shape: tool name, input, response text, `tool_use_id`, `turn_id`, and whether it was an MCP call and to which server. It no longer reads Codex's transcript. On Claude Code the existing transcript parsers keep doing this job unchanged, and the accessor is never called on the Claude path.
   - **(v6) Tool-log recorder**, `recordToolCall(payload)`, used by the recorder hook below.
+  - **Output (v7, R10, restored from v1–v5):** strips the output fields Codex does not support before printing. That covers an unknown field (**U1 results**: it fails the hook open), and the parsed-but-unsupported `ask`, `continue:false`, `stopReason` and `suppressOutput` (F8). U4 and U5 call it. Its two controls:
+    - **Stripped:** an output shaped like `plugins/plugin-kit/test/fixtures/codex-0.175.0-run2/records/outputs/012-PreToolUse-m=Bash.json`'s (a deny plus an unknown field) has the unknown field removed. The deny then applies as the supported deny at `records/outputs/007-PreToolUse-m=Bash.json` did, where no PostToolUse followed for that command.
+    - **Not stripped:** the same output with stripping bypassed fails open, as captured: `012`'s command is then recorded in PostToolUse at `records/outputs/013-PostToolUse-m=_.json`.
 
 **The hook-recorded tool log (v6, Jo's decision "Record calls from hooks").**
 
 - **Who registers it.** Only the plugins whose Codex behaviour needs tool history:
   - **output-types**, for `zeroLabel` and `withRecords` (U5)
-  - **ctx-watch**, for its missing-ctx warning (U5)
+  - **ctx-watch**, for its missing-ctx warning (U5). (v7, R9) It also records user prompts, from a second declared Codex-only entry on UserPromptSubmit.
 
   No other plugin reads tool history. ledger keeps its own rows from its own Bash hooks.
 - **Event and matcher.** One PostToolUse entry, matcher `*`. In Codex it fires for every tool call that completes: shell, `apply_patch`, MCP and `collaborationspawn_agent` (U1 results, under the `m=*` tag), including a failed shell call. PreToolUse is not used, because a call refused before running is not a call made.
@@ -339,8 +345,12 @@ Blocked by U1 and its plan-repair gate. (v6) Its recorder registration needs U2b
 - **What a line holds.** `ts`, `session_id`, `turn_id`, `tool_use_id`, `tool_name`, `tool_input`, and `tool_response` as text.
 - **How it is bounded.**
   - `tool_input` and `tool_response` together are cut to output-types' existing `RECORD_MAX_CHARS` (24,000; `plugins/output-types/lib/receipts.mjs:480`), with a `truncated: true` mark.
-  - When the file passes 1 MiB, the next write rewrites it keeping the newest half. The 1 MiB figure is *assumed*: 40 or more full-size calls per session. A smaller cap means `withRecords` matches fewer earlier calls.
-  - A line with a `tool_use_id` already in the file is not written again.
+  - (v7, R13) **No read-check-write, and no in-place rewrite.**
+    - Each recorder process only appends one line, with a single `O_APPEND` write.
+    - When the current file passes 1 MiB, a writer renames it to `<session_id>.1.jsonl`. A rename is atomic and replaces any older `.1`. A writer whose rename finds the file already gone (another writer rotated first) just appends to the new current file.
+    - The reader reads `.1` then the current file.
+  - (v7, R13) **Dedup is at read time:** the reader keeps the first line for each `tool_use_id` and drops later ones. Two writers racing on one id therefore yield one record.
+  - **Explicit loss (v7, R13; G8, open for Jo):** a rotation discards the previous `.1` segment, so history older than two segments is lost. Lines written to a file in the instant it is renamed land in `.1` and are kept. The 1 MiB figure is *assumed*: 40 or more full-size calls per segment.
 - **How it is cleaned up.** At SessionStart, each plugin moves to the Trash its own log files whose newest write is more than 7 days old. The 7 days is *assumed*. The log is not deleted at SessionEnd, because a resumed session would lose its history (resume keeps the `session_id`, above).
 - **Fail-open.**
   - The recorder runs through the shared `hook-runner`, so a fault is one `errors.log` line and exit 0.
@@ -350,18 +360,34 @@ Blocked by U1 and its plan-repair gate. (v6) Its recorder registration needs U2b
     - output-types' `withRecords` skips with its "no transcript was readable" line (`plugins/output-types/hooks/output-types-stop.mjs:174-176`)
     - `zeroLabel` returns `null`
     - ctx-watch returns `null` (`plugins/ctx-watch/hooks/stop.mjs:65`)
-- **The Claude Code path stays unchanged (v6, manager's ruling).** Claude Code reads `.claude-plugin/plugin.json` and `hooks/hooks.json`, and neither names the recorder, so it never runs on Claude Code. The `turn_id` check inside the recorder stays as a second guard. The Stop readers keep reading Claude's transcript through their existing parsers, and never call the tool-log accessor on Claude Code.
+- **The Claude Code path stays unchanged (v6, manager's ruling).** Claude Code reads `.claude-plugin/plugin.json` and `hooks/hooks.json`, and neither names the recorder, so it never runs on Claude Code. (v7, R8) The `PLUGIN_ROOT` detection inside the recorder stays as a second guard. The Stop readers keep reading Claude's transcript through their existing parsers, and never call the tool-log accessor on Claude Code.
 - **Proof:**
   - Unit tests over the U1 fixtures and the existing Claude fixtures. Each accessor returns the same answer for the equivalent Claude and Codex call.
   - (v6) **The recorder and history accessor are proved per property:**
     - **Records:** feeding `plugins/plugin-kit/test/fixtures/codex-0.175.0-run2/records/main/` PostToolUse fixtures 009, 015, 026, 031 and 037 in order (shell, failed shell, `apply_patch`, MCP probe, ctx) yields five lines. The accessor returns them in that order, with `mcp__ctx__status` recognised as an MCP call to server `ctx`.
     - **Claude never runs it:** for output-types and ctx-watch, `git diff --quiet f6fce2e -- plugins/<p>/.claude-plugin/plugin.json plugins/<p>/hooks/hooks.json` passes, and neither file contains the recorder's command. As the second guard, feeding every existing Claude PostToolUse fixture in the repository to the recorder writes no file.
-    - **Codex runs it:** U2's check resolves the Codex hooks file for each of the two plugins to `hooks/hooks.codex.json` through `.codex-plugin/plugin.json`, and that file contains the recorder entry.
+    - **Codex runs it (v7, R14).** In a live Codex session (D11's option), with **only** output-types installed, one shell call produces its line in output-types' log, and the same with **only** ctx-watch installed. Two controls produce no line:
+      - the same session with the declared recorder entry removed from `hooks.codex.json`
+      - the same session with the entry kept but its script path pointing at a missing file
+
+      U2b's check also fails a declared entry whose script path, after `${PLUGIN_ROOT}` substitution, is not a file in the plugin.
     - **Keying:** two fixtures with different `session_id`s write two files. A `session_id` of `../x` writes nothing.
     - **Turn scoping:** lines from an earlier `turn_id` are not counted for the current turn.
-    - **Bounds:** a 30,000-character `tool_response` is stored cut, with `truncated: true`. A file pushed past 1 MiB is cut to its newest half on the next write. A repeated `tool_use_id` is written once.
+    - **Bounds:** a 30,000-character `tool_response` is stored cut, with `truncated: true`.
+    - **Concurrency (v7, R13).** Each case uses real separate recorder processes:
+      - **Overlap:** 20 recorders run at once on one session, with distinct ids, plus 2 more sharing one id. The reader returns exactly the 21 distinct ids, once each.
+      - **Rotation:** recorders writing across the 1 MiB boundary at once, two of them crossing it together. Every id written after the last completed rotation is returned, and the lost set is exactly the ids from the segment before `.1`. A test sets the cap small, so this runs in seconds.
+      - **Retry:** the same payload replayed (a retried hook) is returned once.
     - **Cleanup:** a log whose newest write is 8 days old is moved to the Trash at SessionStart, and one 6 days old is kept.
     - **Fail-open:** an unwritable state directory, empty stdin and malformed JSON each exit 0 with no stdout, per `AGENTS.md` item 2. A log with one corrupt line still yields the other lines.
+- (v7, R8) **Detection proof.** These must route to Codex, each with the `env` its fixture records:
+  - startup: `plugins/plugin-kit/test/fixtures/codex-0.175.0-run2/records/smoke/001-SessionStart-plugin-root.json`
+  - resume: `plugins/plugin-kit/test/fixtures/codex-0.175.0-run2/records/compact-2/005-SessionStart-plugin-root.json`
+  - compact: `plugins/plugin-kit/test/fixtures/codex-0.175.0-run2/records/compact-2/010-SessionStart-plugin-root.json`
+  - end: `plugins/plugin-kit/test/fixtures/codex-0.175.0-run2/records/main/042-SessionEnd-claude-root.json`
+  - a tool event: `records/main/009-PostToolUse-m=_.json`
+
+  The Claude negative control above, for the same four lifecycle events and a tool event, must route to Claude.
 - **Must stay true:**
   - On a Claude payload every accessor returns exactly what the plugin's current code computes.
   - On empty, malformed or unrecognised input it returns "unknown", never throws, and never selects the Codex path.
@@ -385,7 +411,16 @@ Covers output-types, i-have-audhd, ask-graham's stop check, brb, continuity and 
 - **Changes:**
   - Every checker reads the message under review through U3's last-message accessor.
   - (v3, R3) **output-types:** `zeroLabel` (`plugins/output-types/hooks/output-types-stop.mjs:120`) and the judge's evidence lookup `withRecords` (same file, line 159) read tool calls through U3's history accessor on Codex. (v6) That is the hook-recorded tool log, not the transcript.
-  - (v3, R3) **ctx-watch:** its Stop hook's history parse (`plugins/ctx-watch/hooks/stop.mjs:65`, and `isCtxCall` at `plugins/ctx-watch/lib/consult-history.mjs:185`) reads U3's history accessor on Codex. (v6) That is the hook-recorded tool log, so ctx calls are recognised by `tool_name` `mcp__ctx__*` and not by parsing transcript code text.
+  - **ctx-watch (v7, R9; manager's constraint: its current rule stands, and only a history search quiets the warning).** ctx-watch's behaviour does not change.
+    - `finding()` (`plugins/ctx-watch/lib/consult-history.mjs:227`), `isCtxCall` (line 185), `CTX_TOOL` (line 55: `search|show_session|show_event` only) and `CTX_SHELL` (line 57) are used unchanged on Codex.
+    - On Codex, the Stop hook builds the `entries` that `finding()` reads from ctx-watch's tool log instead of the transcript:
+      - each recorded tool call becomes an `assistant` entry with one `tool_use` part (`name` = `tool_name`, `input` = `tool_input`, timestamp = `ts`)
+      - each recorded prompt becomes a `user` entry with `origin.kind: "human"`, its text and timestamp
+    - The phrase window (from the last prompt) and the resume window (from the marker time) therefore work as today. `topicOf` gets the prompt for the suggested search.
+    - To record prompts, ctx-watch's `hooks.codex.json` declares a second Codex-only entry (U2b): UserPromptSubmit, recording `prompt`, `turn_id` and `ts` into the same log. Only user prompts fire it on Codex (G11, **U1 results**), so `origin.kind: "human"` is accurate.
+    - **Empty history is not a storage error.**
+      - A log that exists with prompts but no qualifying call is an empty history, and is judged (it warns, as today).
+      - A missing or unreadable log means recording failed, because every Codex turn records its prompt. It takes the existing "no transcript to scan" path: no verdict, with an `errors.log` line when a resume marker was pending, exactly as today (`plugins/ctx-watch/hooks/stop.mjs:62-65`).
   - (v3, R3) **continuity:** PreCompact (`plugins/continuity/hooks/pre-compact.mjs:69`) returns on Codex the output shape U1 shows Codex applies at PreCompact. Restore on `compact`-source SessionStart (`plugins/continuity/hooks/session-start.mjs:84`) runs on Codex's `compact` source as captured.
 - **Proof, per surface:**
   - **Each Stop checker:** a test where the U1 Stop fixture carries a message the checker must flag, and the checker's output under the Codex tag is the warning or block it gives on the equivalent Claude transcript.
@@ -393,9 +428,16 @@ Covers output-types, i-have-audhd, ask-graham's stop check, brb, continuity and 
     - (v6) A zero-label reply after a turn whose tool log holds at least the configured minimum of calls for that `turn_id` is flagged on a Codex fixture. The same reply with the log holding fewer calls for that turn is not flagged.
     - (v6) A receipted statement naming the command `echo probe-shell-ok` reaches the judge with the logged call's response as its evidence record. The same statement with that call absent from the log takes the existing skip path and writes its skipped.log line.
   - **ctx-watch:**
-    - (v6) A Codex Stop whose session log holds tool calls but no `mcp__ctx__*` call warns about missing history.
-    - The same Stop whose log holds `mcp__ctx__status` (as in `plugins/plugin-kit/test/fixtures/codex-0.175.0-run2/records/main/037-PostToolUse-m=_.json`) does not warn.
-    - A Stop with no log file does not warn (fail-open).
+    - (v7, R9) The Codex results must equal `finding()`'s results on the equivalent Claude transcript, case by case. Each case has a final message containing the phrase "As discussed":
+      - `mcp__ctx__status` called in the turn (as `plugins/plugin-kit/test/fixtures/codex-0.175.0-run2/records/main/037-PostToolUse-m=_.json`) → **warn**
+      - `mcp__ctx__search` called in the turn → **quiet**
+      - a shell `ctx search --refresh off '<topic>'` in the turn → **quiet**
+      - a search only in the previous turn → **warn**
+    - A reply with no phrase after a `pwd` call → **quiet**.
+    - **Resume:** a marker, then no search after it → **warn**; a search after it → **quiet**.
+    - The warning's suggested command carries the topic taken from the recorded prompt.
+    - A log with prompts and no calls, with the phrase → **warn**. No log file → no verdict, with an `errors.log` line only when a resume marker was pending.
+    - If any case cannot match the Claude result on Codex, that loss goes to Jo under D9 as a new gap. It is not accepted here.
   - **continuity:** a live Codex compaction, after which the restored snapshot's marker text is in the post-compaction context.
 - **Must stay true:**
   - (v6) A block on Codex is exit code 2 with the reason on stderr. Stop `decision:"block"` JSON fails on Codex and does not continue the turn (`plugins/plugin-kit/test/fixtures/codex-0.175.0-run2/records/stop-block/007-Stop-claude-root.json`), while exit 2 does continue it (`plugins/plugin-kit/test/fixtures/codex-0.175.0-run2/records/stop-exit2/007-Stop-claude-root.json`). This includes brb's Stop shape. The block-loop limit each plugin already enforces must still hold.
@@ -410,9 +452,10 @@ U6a covers pattern-check, delegation and ledger. U6b covers paired-coding.
 
 - **Changes:**
   - pattern-check takes paths from U3 for `apply_patch`.
-  - (v6) delegation's spawn guard matches `collaborationspawn_agent` (`plugins/plugin-kit/test/fixtures/codex-0.175.0-run2/records/resume-subagent/006-PreToolUse-m=_.json`); its Claude matcher `Agent|Task` stays for Claude Code. It reads the brief through U3. First step: show whether `tool_input.message` reaches the hook as readable text. If it does not, the Codex brief check cannot run; that is reported to the manager as a new gap, and nothing is guessed. The Codex hooks file omits the `mcp__ccd_session__start_session` matcher.
+  - (v6) delegation's spawn guard matches `collaborationspawn_agent` (`plugins/plugin-kit/test/fixtures/codex-0.175.0-run2/records/resume-subagent/006-PreToolUse-m=_.json`); its Claude matcher `Agent|Task` stays for Claude Code. It reads the brief through U3. First step: show whether `tool_input.message` reaches the hook as readable text. If it does not, the Codex brief check cannot run; that is reported to the manager as a new gap, and nothing is guessed. (v7, R12) The Codex hooks file **keeps** the `mcp__ccd_session__start_session` entry unchanged. Codex has no such tool, so it never fires, and nothing is removed. delegation gets `.codex-plugin/plugin.json` and `hooks/hooks.codex.json`: its `hooks.json` plus one declared entry, PreToolUse matching `collaborationspawn_agent`, listed in `hooks/codex-only-entries.json`. That passes U2b's add-only rule, and an undeclared change still fails. delegation's Claude Code files stay byte-identical.
   - ledger's `AskUserQuestion` matcher is G4, open for Jo. ledger's and ctx-watch's `PostToolUseFailure` entries are G2/G3. (v6) U1 shows a failed shell call fires PostToolUse, with its output text but no exit status (`plugins/plugin-kit/test/fixtures/codex-0.175.0-run2/records/main/015-PostToolUse-m=_.json`). If Jo answers G2/G3 with "move", the hooks move to PostToolUse in the Codex file.
 - **Proof:**
+  - (v7, R12) U2b's check passes delegation with the declared `collaborationspawn_agent` entry, and fails it if that entry is undeclared or the `mcp__ccd_session__start_session` entry is removed.
   - pattern-check holds the same distinct-file count across a two-file `apply_patch` and the equivalent Claude Edit/Write pair, and denies at the same threshold.
   - (v6) delegation refuses a `collaborationspawn_agent` fixture whose `message` is missing `## How it fails`, and allows one carrying every section. A `spawn_agent`- or `Agent`-named Codex fixture is not used, because Codex never sends one.
   - ledger records a Codex shell call's PreToolUse and PostToolUse to its rows, as on Claude Code.
@@ -426,17 +469,24 @@ U6a covers pattern-check, delegation and ledger. U6b covers paired-coding.
 
 - **Changes:**
   - The pair server binds a call to a session. Today it reads only `_meta["claudecode/toolUseId"]` and refuses an unbound call (`plugins/paired-coding/server/pair-server.mjs:166`, `callTool`), and it requires Claude's plugin tool prefix and `mcp_server` provenance (`plugins/paired-coding/server/binding.mjs:48`, `bareToolName`).
-  - On Codex it binds through whatever request context U1 shows ties an MCP call to the hook session. The Claude binding is unchanged.
-  - Agreement and stop must come from the human. Today `promptOrigin` (`plugins/paired-coding/hooks/paired-coding-hook.mjs:145`) decides that from `prompt_id` and Claude transcript provenance. On Codex it uses the provenance field U1 found. Treating every UserPromptSubmit as human is ruled out, because it drops the existing trust rule.
+  - (v7) On Codex it binds through `_meta.sessionId` (`plugins/plugin-kit/test/fixtures/codex-0.175.0-run2/mcp/005-tools_call.json`). The Claude binding is unchanged.
+  - Agreement and stop must come from the human. Today `promptOrigin` (`plugins/paired-coding/hooks/paired-coding-hook.mjs:145`) decides that from `prompt_id` and Claude transcript provenance.
+  - (v7, R11) **On Codex the event is the provenance boundary.** A UserPromptSubmit fired by Codex is human-typed, and nothing else is. Codex sends no separate origin field (`plugins/plugin-kit/test/fixtures/codex-0.175.0-run2/records/resume-subagent/004-UserPromptSubmit-claude-root.json` has none). Per the manager's scoped event ruling, which **U1 results** support, only the session's own user prompt fires UserPromptSubmit: an exit-2 continuation does not (`records/stop-exit2/`), and neither does a subagent's task (`records/resume-subagent/`).
+    - So on Codex, agreement and stop are accepted only from a UserPromptSubmit payload's `prompt`.
+    - Text arriving any other way is never accepted, however it is worded: a Stop continuation reason, model output, a tool result, or a subagent's message.
+    - On Claude Code the existing `prompt_id` and transcript rule is unchanged.
+    - (This replaces the v3 sentence that required a separate provenance field and ruled out trusting UserPromptSubmit. On Claude Code that rule still holds; on Codex the event boundary is the trust rule.)
   - (v5, R2) **The routed-write contract is kept.** While pairing, `toolVerdict` (`plugins/paired-coding/core/gate.mjs`, the pre-call verdict) allows only read-only tools and the `pair_*` verbs, with `pair_write`/`pair_edit` only while a change set is open. It refuses the host's mutating tools throughout. On Codex, `apply_patch` is a host mutating tool and is refused while pairing, whatever its paths. Writes go through `pair_write`/`pair_edit`. U6b adds `apply_patch` (and `exec_command`/shell under its Codex name) to the refused host tools. It does not route `apply_patch` paths into the boundary. Relaxing that is out of this plan; it would go to the manager as an intentional change.
-  - If U1 finds no usable binding (G10) or no human-prompt provenance (G11), U6b is not built. The gap goes to Jo with its recommendation, and paired-coding is held back from U10.
 - **Proof:** one live Codex pairing lifecycle:
   1. `pair_start` succeeds and binds to the session.
   2. A card is agreed in a human prompt.
   3. (v5, R2) A `pair_write` inside the agreed set succeeds; a `pair_write` outside it is refused; a host `apply_patch` is refused, both inside and outside the agreed set and in every pairing phase.
   4. A stop typed by the human ends the session.
 
-  And a test that a stop arriving without human provenance, on the Codex fixture, is rejected.
+  (v7, R11) **Negative proofs:**
+  - With pairing open, an exit-2 Stop continuation whose reason text is the stop phrase does not end the session.
+  - A `pair_*` call made from a subagent's turn, carrying "agree" or "stop" in its arguments, is not taken as agreement or stop.
+  - Neither of those fires UserPromptSubmit, as the `stop-exit2` and `resume-subagent` sequences show.
 - **Must stay true:**
   - An unbound MCP call is refused before any verb executes, as today.
   - paired-coding fails closed only while engaged (AGENTS.md item 6 exception).
