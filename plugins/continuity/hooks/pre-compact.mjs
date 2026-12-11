@@ -46,6 +46,7 @@ import { recordHeartbeat } from "../lib/heartbeat.mjs";
 import { stateDir } from "../lib/paths.mjs";
 import { markFlag, readFlags, sessionKey } from "../lib/session-flags.mjs";
 import { capture } from "../lib/snapshot.mjs";
+import { harnessOf } from "../lib/harness.mjs";
 
 /** The compaction-summary instructions printed on Claude Code. Fixed text, under Claude Code's 10,000-character cap. */
 export const SUMMARY_INSTRUCTIONS = [
@@ -63,7 +64,11 @@ export const SUMMARY_INSTRUCTIONS = [
 
 export async function handle(input, { env = process.env } = {}) {
   if (input?.hook_event_name !== "PreCompact") return null;
-  const omp = onOmp(env);
+  // OMP and Codex show this hook's notices and take no summary instructions: Codex 0.175.0's
+  // PreCompact output is JSON with continue, stopReason, suppressOutput and systemMessage only
+  // (hooks/schema/generated/pre-compact.command.output.schema.json), and the captured
+  // systemMessage completed (plugin-kit fixture compact/011).
+  const omp = onOmp(env) || harnessOf(env) === "codex";
   const beat = { event: "PreCompact", trigger: input.trigger, session: input.session_id, cwd: input.cwd };
   const { config, problem } = readConfig(env);
   const notes = [];

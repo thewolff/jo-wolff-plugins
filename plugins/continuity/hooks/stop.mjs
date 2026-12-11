@@ -25,6 +25,7 @@ import { runHook, invokedDirectly } from "../lib/hook-runner.mjs";
 import { readConfig } from "../lib/config.mjs";
 import { dueAsk, handoffRequest } from "../lib/pressure.mjs";
 import { readFlags, sessionKey } from "../lib/session-flags.mjs";
+import { codexRunOptions } from "../lib/harness.mjs";
 
 export async function handle(input, { env = process.env } = {}) {
   if (input?.hook_event_name !== "Stop") return null;
@@ -36,4 +37,4 @@ export async function handle(input, { env = process.env } = {}) {
   return { decision: "block", reason: handoffRequest(ask.tokens, ask.basis, ask.next) };
 }
 
-if (invokedDirectly(import.meta.url)) runHook("Stop", import.meta.url, { plugin: "continuity", quiet: false });
+if (invokedDirectly(import.meta.url)) runHook("Stop", import.meta.url, { plugin: "continuity", quiet: false, ...codexRunOptions("Stop") });

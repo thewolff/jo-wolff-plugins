@@ -479,6 +479,15 @@ Not carried over:
   on and read the seat name from the environment. This extension runs in every OMP session the
   plugin is installed in.
 
+## Under Codex
+
+Codex reads `hooks/hooks.json` as Claude Code does.
+
+- **Stop:** Codex continues a turn only on exit code 2, so the handoff ask is exit 2 with the reason on stderr. `stop_hook_active` still means it is not asked again.
+- **PreCompact:** Codex takes only JSON there (`continue`, `stopReason`, `suppressOutput`, `systemMessage`), so the summary instructions are not sent. As under OMP, the hook answers with a `systemMessage` notice or nothing. The snapshot is still written.
+- **After compaction:** Codex starts the next window with a `compact`-source SessionStart, and the snapshot is restored there as on Claude Code.
+- **Not read on Codex:** the snapshot's prompts and edited paths come from Claude Code's transcript format, so a Codex snapshot has none. Its git state, handoffs and durable notes are still there.
+
 ## Ported from newdle 0.2.175
 
 Source paths are under the installed plugin `~/.claude/plugins/cache/contextpress/newdle/0.2.175/`.
