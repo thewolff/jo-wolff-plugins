@@ -365,3 +365,26 @@ test("record.mjs: a credential-shaped environment variable name never reaches th
   assert.equal(text.includes(fake), false);
   assert.equal(JSON.parse(text).envNames.includes("PATH"), true);
 });
+
+test("credential-shaped env names (task #7 item 1): a segmented token-prefixed name is removed, an all-letter long name is kept, in record.mjs and the redactor", async () => {
+  const { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, readdirSync, readFileSync } = await import("node:fs");
+  const { spawnSync } = await import("node:child_process");
+  const { tmpdir } = await import("node:os");
+  const { dirname, join } = await import("node:path");
+  const here = dirname(new URL(import.meta.url).pathname);
+  const slack = "xoxb-1111-2222-SyntheticAbc";
+  const word = "ENABLE_INTERNATIONALIZATION";
+  // record.mjs, as a spawned hook
+  const base = mkdtempSync(join(tmpdir(), "rec-env2-"));
+  mkdirSync(join(base, "hooks"));
+  copyFileSync(join(here, "codex-capture", "record.mjs"), join(base, "hooks", "record.mjs"));
+  writeFileSync(join(base, "probe.json"), JSON.stringify({ out: join(base, "out") }));
+  spawnSync(process.execPath, [join(base, "hooks", "record.mjs"), "t"], { input: '{"hook_event_name":"Stop"}', encoding: "utf8", env: { ...process.env, NODE_TEST_CONTEXT: "", [slack]: "1", [word]: "1" } });
+  const f = readdirSync(join(base, "out", "records")).find((n) => n.endsWith(".json"));
+  const names = JSON.parse(readFileSync(join(base, "out", "records", f), "utf8")).envNames;
+  assert.equal(names.includes(slack), false, "segmented Slack-shaped name survived in record.mjs");
+  assert.equal(names.includes(word), true, "ordinary long name was masked by record.mjs");
+  // the redactor, on a published envNames list
+  const out = JSON.parse(makeRedactor().json(JSON.stringify({ envNames: ["PATH", slack, word] })));
+  assert.deepEqual(out.envNames, ["PATH", "<redacted>", word]);
+});

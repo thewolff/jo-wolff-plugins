@@ -58,6 +58,15 @@ if (typeof tp === "string" && tp) {
   }
 }
 
+// A credential pasted where an environment variable name belongs: a known token prefix in any
+// segment, or a 20+ character alphanumeric run holding a digit or both letter cases. An all-letter,
+// one-case word (ENABLE_INTERNATIONALIZATION) is a name. The same rule is in redact.mjs; this file
+// is copied alone into the probe plugin, so it cannot import it.
+function credentialName(n) {
+  return /(lin_api_|gh[pousr]_|github_pat_|xox[abprs]-)/i.test(n)
+    || (n.match(/[A-Za-z0-9]{20,}/g) ?? []).some((r) => /\d/.test(r) || (/[a-z]/.test(r) && /[A-Z]/.test(r)));
+}
+
 const env = {};
 for (const k of ["PLUGIN_ROOT", "CLAUDE_PLUGIN_ROOT", "CODEX_HOME", "CODEX_THREAD_ID", "CODEX_SESSION_ID"]) if (k in process.env) env[k] = process.env[k];
 
@@ -84,8 +93,7 @@ try { session = readFileSync(join(probe.out, "current-session"), "utf8").trim() 
 
 writeFileSync(`${base}.json`, JSON.stringify({
   session, tag, event, argv: process.argv.slice(1), cwd: process.cwd(), pluginRoot, env,
-  // A name with a long unbroken run is a credential pasted where a name belongs; never record it.
-  envNames: Object.keys(process.env).sort().map((n) => (/[A-Za-z0-9]{20,}/.test(n) ? "<redacted>" : n)), stdin: raw, payload: parsed, transcript,
+  envNames: Object.keys(process.env).sort().map((n) => (credentialName(n) ? "<redacted>" : n)), stdin: raw, payload: parsed, transcript,
   responded: response ? { id: response.id ?? null, stdout: response.stdout ?? null, exitCode: response.exitCode ?? 0, stderr: response.stderr ?? null } : null,
 }, null, 2));
 appendFileSync(join(probe.out, "calls.log"), `${stamp} ${event} ${tag}\n`);

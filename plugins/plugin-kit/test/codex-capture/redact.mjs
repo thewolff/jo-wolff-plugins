@@ -43,7 +43,10 @@ export function makeRedactor({ paths = [], secrets = [] } = {}) {
   };
   // An environment variable name with a long unbroken run is a credential pasted where a name
   // belongs (Jo's first capture held one); ordinary names are kept as evidence of the hook's env.
-  const envName = (n) => (typeof n === "string" && /[A-Za-z0-9]{20,}/.test(n) ? "<redacted>" : n);
+  // Same rule as credentialName in record.mjs: a token prefix in any segment, or a 20+ alphanumeric
+  // run holding a digit or both letter cases. An all-letter one-case word is kept.
+  const envName = (n) => (typeof n === "string" && (/(lin_api_|gh[pousr]_|github_pat_|xox[abprs]-)/i.test(n)
+    || (n.match(/[A-Za-z0-9]{20,}/g) ?? []).some((r) => /\d/.test(r) || (/[a-z]/.test(r) && /[A-Z]/.test(r)))) ? "<redacted>" : n);
   const value = (v, key = "") => {
     if (key === "envNames" && Array.isArray(v)) return v.map((n) => text(envName(n)));
     if (key && SENSITIVE_KEY.test(key) && v !== null && v !== undefined && v !== "") return "<redacted>";
