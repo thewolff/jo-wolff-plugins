@@ -103,6 +103,8 @@ export function which(bin, env = process.env) {
  * Run `bin args` in `cwd`, writing `input` to stdin; resolve { stdout, stderr } on exit 0, reject
  * on a spawn error, a non-zero exit (with the stderr tail) or `timeoutMs`. The child leads its own
  * process group, and a timeout kills the whole group, so a CLI's own children do not outlive it.
+ * A timeout or non-zero exit rejects with `err.output`: each stream's byte count and its last
+ * KEEP_BYTES bytes (keptOutput), and the message names both byte counts (0.4.14).
  */
 export function runProcess(bin, args, { input = "", cwd, timeoutMs, env = process.env }) {
   return new Promise((resolve, reject) => {
@@ -115,6 +117,20 @@ export function runProcess(bin, args, { input = "", cwd, timeoutMs, env = proces
     }
     let stdout = "";
     let stderr = "";
+    // Bytes received per stream, and a rolling tail one byte longer than what is kept, so the
+    // byte before the cut says whether the cut fell inside a line.
+    const seen = { stdout: { bytes: 0, tail: Buffer.alloc(0) }, stderr: { bytes: 0, tail: Buffer.alloc(0) } };
+    const take = (name, d) => {
+      const buf = Buffer.isBuffer(d) ? d : Buffer.from(String(d));
+      seen[name].bytes += buf.length;
+      const both = Buffer.concat([seen[name].tail, buf]);
+      seen[name].tail = both.length > KEEP_BYTES + 1 ? both.subarray(both.length - KEEP_BYTES - 1) : both;
+    };
+    const failed = (message) => {
+      const err = new Error(`${message}${countsNote(seen.stdout.bytes, seen.stderr.bytes)}`);
+      err.output = keptOutput(seen);
+      return err;
+    };
     let done = false;
     const finish = (fn) => {
       if (done) return;
@@ -134,21 +150,125 @@ export function runProcess(bin, args, { input = "", cwd, timeoutMs, env = proces
       killGroup();
       child.stdout.destroy();
       child.stderr.destroy();
-      finish(() => reject(new Error(`timed out after ${Math.round(timeoutMs / 1000)}s`)));
+      finish(() => reject(failed(`timed out after ${Math.round(timeoutMs / 1000)}s`)));
     }, timeoutMs);
-    child.stdout.on("data", (d) => (stdout += d));
-    child.stderr.on("data", (d) => (stderr += d));
+    child.stdout.on("data", (d) => {
+      stdout += d;
+      take("stdout", d);
+    });
+    child.stderr.on("data", (d) => {
+      stderr += d;
+      take("stderr", d);
+    });
     child.on("error", (err) => finish(() => reject(err.code === "ENOENT" ? new Error(`${bin} not found`) : err)));
     child.on("close", (code, signal) =>
       finish(() => {
         if (code === 0) resolve({ stdout, stderr });
-        else reject(new Error(`${bin} exited ${code ?? signal}: ${tail(stderr || stdout)}`));
+        else reject(failed(`${bin} exited ${code ?? signal}: ${tail(stderr || stdout)}`));
       }),
     );
     child.stdin.on("error", () => {
       /* the child closed stdin early; its exit code tells the story */
     });
     child.stdin.end(input);
+  });
+}
+
+// ---- Kept output of a lab that timed out or exited non-zero (0.4.14) ----
+//
+// Stored on its cc_reviews row as `output`: per stream a header line, then exactly the number of
+// characters the header states. Each header ends `, N chars follow`, so a reader slices by length
+// and lab output that imitates a header cannot move where the next stream starts.
+
+/** Bytes kept per stream: the last 8 KiB, so a row's `output` stays near 16 KiB. */
+export const KEEP_BYTES = 8192;
+/** Starts a kept tail whose cut fell inside a line; what remains of that line follows. */
+export const LINE_CUT = "…[line cut]";
+/** Lines per stream, and characters per line, shown under an unavailable lab. */
+export const SHOW_LINES = 5;
+export const SHOW_CHARS = 300;
+
+const HEADER_RE = /^(stdout|stderr): (\d+) bytes, (all kept|last \d+ kept), (\d+) chars follow$/;
+
+function countsNote(outBytes, errBytes) {
+  return ` (${outBytes} bytes on stdout, ${errBytes} on stderr; tail kept, see review status)`;
+}
+
+/**
+ * One stream's kept tail from `{ bytes, tail }`, where `tail` holds up to KEEP_BYTES + 1 final
+ * bytes: nothing after the cut is dropped. A cut inside a multi-byte character drops only that
+ * character's leftover continuation bytes; a cut inside a line starts the text with LINE_CUT.
+ * @returns {{ bytes: number, kept: number, text: string }}
+ */
+function keptStream({ bytes, tail }) {
+  if (bytes <= KEEP_BYTES) return { bytes, kept: bytes, text: tail.toString("utf8") };
+  const before = tail.length > KEEP_BYTES ? tail[tail.length - KEEP_BYTES - 1] : 0x0a;
+  let keep = tail.subarray(tail.length - KEEP_BYTES);
+  let skip = 0;
+  while (skip < 3 && skip < keep.length && (keep[skip] & 0xc0) === 0x80) skip++;
+  keep = keep.subarray(skip);
+  const cutInLine = skip > 0 || before !== 0x0a;
+  return { bytes, kept: keep.length, text: `${cutInLine ? LINE_CUT : ""}${keep.toString("utf8")}` };
+}
+
+/** Both streams' kept tails, from runProcess's per-stream `{ bytes, tail }`. */
+export function keptOutput(seen) {
+  return { stdout: keptStream(seen.stdout), stderr: keptStream(seen.stderr) };
+}
+
+/** The stored text of a keptOutput: per stream a header line, then its text. */
+export function renderKeptOutput(kept) {
+  return ["stdout", "stderr"]
+    .map((name) => {
+      const k = kept[name];
+      const how = k.kept === k.bytes ? "all kept" : `last ${k.kept} kept`;
+      return `${name}: ${k.bytes} bytes, ${how}, ${k.text.length} chars follow\n${k.text}`;
+    })
+    .join("\n");
+}
+
+/**
+ * The streams of a stored `output`, read by the lengths its headers state; null when the text is
+ * not in that form. Each stream is `{ header, bytes, text }`, `header` without its length.
+ */
+export function parseKeptOutput(output) {
+  const text = String(output ?? "");
+  const streams = {};
+  let at = 0;
+  for (const name of ["stdout", "stderr"]) {
+    const end = text.indexOf("\n", at);
+    const m = HEADER_RE.exec(end < 0 ? text.slice(at) : text.slice(at, end));
+    if (!m || m[1] !== name || end < 0) return null;
+    const length = Number(m[4]);
+    const body = text.slice(end + 1, end + 1 + length);
+    if (body.length !== length) return null;
+    streams[name] = { header: `${name}: ${m[2]} bytes, ${m[3]}`, bytes: Number(m[2]), text: body };
+    at = end + 1 + length;
+    if (name === "stdout") {
+      if (text[at] !== "\n") return null;
+      at += 1;
+    }
+  }
+  return at === text.length ? streams : null;
+}
+
+/**
+ * The lines shown under an unavailable lab: per stream its header, then its own last SHOW_LINES
+ * lines, each cut to SHOW_CHARS characters; a stream with no bytes shows its header only. A
+ * stored text not in the kept form shows as its own last lines.
+ * @returns {string[]}
+ */
+export function keptOutputLines(output) {
+  const lastLines = (t) => {
+    const lines = String(t).split("\n");
+    if (lines.at(-1) === "") lines.pop();
+    return lines.slice(-SHOW_LINES).map((l) => (l.length > SHOW_CHARS ? `${l.slice(0, SHOW_CHARS)}…` : l));
+  };
+  const streams = parseKeptOutput(output);
+  if (!streams) return output ? lastLines(output) : [];
+  return ["stdout", "stderr"].flatMap((name) => {
+    const s = streams[name];
+    return [s.header, ...(s.bytes ? lastLines(s.text).map((l) => `  ${l}`) : [])];
   });
 }
 

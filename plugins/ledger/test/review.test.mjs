@@ -150,7 +150,7 @@ test("review (d): a failing or missing lab → unavailable row with the error; t
   const b = repo();
   const r = review(b, [], { LEDGER_REVIEW_BIN_CODEX: stub(b, "codex", "boom", 3) });
   assert.equal(r.code, 0);
-  assert.match(r.out, /^codex: unavailable: .* exited 3: boom$/m);
+  assert.match(r.out, /^codex: unavailable: .* exited 3: boom \(5 bytes on stdout, 0 on stderr; tail kept, see review status\)$/m);
   let p = push(b);
   assert.equal(decision(p), "allow");
   assert.match(p.json.systemMessage, /review gate open for [0-9a-f]{8}: every lab was unavailable \(codex unavailable: /);
