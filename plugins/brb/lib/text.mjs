@@ -245,13 +245,13 @@ export const REASON_CAP = 8000;
 
 /**
  * `head` (one line, kept whole), a blank line, then `body` cut at a line boundary so the whole stays
- * within REASON_CAP, ending `… (N more lines; full digest: <path>)` when cut.
+ * within `cap` (default REASON_CAP), ending `… (N more lines; full digest: <path>)` when cut.
  */
-export function cappedReason(head, body, path) {
+export function cappedReason(head, body, path, cap = REASON_CAP) {
   const whole = `${head}\n\n${body}`;
-  if (whole.length <= REASON_CAP) return whole;
+  if (whole.length <= cap) return whole;
   const lines = body.split("\n");
-  const room = REASON_CAP - head.length - 2 - `\n… (${lines.length} more lines; full digest: ${path})`.length;
+  const room = cap - head.length - 2 - `\n… (${lines.length} more lines; full digest: ${path})`.length;
   const kept = [];
   let used = 0;
   for (const l of lines) {
@@ -307,6 +307,13 @@ export function clearExportedInstruction(open, path) {
 // so no Band output grows with the message: the other pieces are fixed text, a note (surfaceWord:
 // 200), ids (lib/band.mjs USABLE_ID: 128) and digests already capped at REASON_CAP.
 
+/**
+ * The most characters of additionalContext one Band output carries (test/prompt-band.test.mjs
+ * asserts it on every Band output). A Band `pending` carries the digest beside the away
+ * instruction and Band's rules, so its digest is cut to what is left of this, at most REASON_CAP.
+ */
+export const BAND_CONTEXT_CAP = 10_000;
+
 /** The most characters of sender text a Band notice echoes. */
 export const BAND_ECHO_MAX = 80;
 const echo = (text) => clipLine(text, BAND_ECHO_MAX);
@@ -322,7 +329,7 @@ export function bandStartedText(id, notice) {
 }
 
 /** What the agent is told on a Band `pending`, over the digest. */
-export const PENDING_BAND_TEXT = "brb: Jo asked for the digest so far (`pending`); the hold stays on. Reply with the digest below verbatim, then end the turn by the away instruction: your final message starts with the still-away line and ends with `idle: <why>` when nothing is runnable.";
+export const PENDING_BAND_TEXT = "brb: Jo asked for the digest so far (`pending`); the hold stays on. Reply with the digest below verbatim (it ends where the away instruction begins), then end the turn by that away instruction and Band's rules: your final message starts with the still-away line and ends with `idle: <why>` when nothing is runnable.";
 
 /** A brb word from Band while no Band owner id is set: the setup line, with the sender's from-id. */
 export function bandNoOwnerText(fromId) {

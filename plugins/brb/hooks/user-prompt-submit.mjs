@@ -108,10 +108,12 @@ import { archiveDigest, bandOwnerIds, digestPath, freshAway, nextHold, pinConfli
 import {
   AWAY_NOTICE,
   BAND_AWAY_RULES,
+  BAND_CONTEXT_CAP,
   BAND_NOT_OWNER_TEXT,
   NOT_AWAY_TEXT,
   NO_OPEN_TEXT,
   PENDING_BAND_TEXT,
+  REASON_CAP,
   alreadyAwayText,
   awayInstruction,
   bandBadEnvelopeText,
@@ -307,8 +309,17 @@ function answer(sessionId, text, b, input, env, now, afterSnapshot) {
     const { away, body } = got;
     if (!away) return null;
     const [header, ...rest] = renderDigest(away, body, env).split("\n");
-    const digest = cappedReason(header, rest.join("\n").replace(/^\n+/, ""), digestPath(sessionId, env));
-    return b ? context(`${bandReplyLine(b.id)}\n\n${PENDING_BAND_TEXT}\n\n${digest}`) : block(digest);
+    const digestBody = rest.join("\n").replace(/^\n+/, "");
+    if (!b) return block(cappedReason(header, digestBody, digestPath(sessionId, env)));
+    // The hold stays on, so the agent gets its whole contract here too, as with any Band message
+    // while away: the away instruction and Band's rules, after the digest. `pending` is not a new
+    // turn, so no new-turn reset and nothing written. The digest gets what is left of
+    // BAND_CONTEXT_CAP after the fixed parts and the four blank-line joins.
+    const before = [bandReplyLine(b.id), PENDING_BAND_TEXT];
+    const after = [awayInstruction(away, holdCommand(sessionId), now()), BAND_AWAY_RULES];
+    const fixed = [...before, ...after].reduce((n, s) => n + s.length, 0) + 2 * 4;
+    const digest = cappedReason(header, digestBody, digestPath(sessionId, env), Math.min(REASON_CAP, BAND_CONTEXT_CAP - fixed));
+    return context([...before, digest, ...after].join("\n\n"));
   }
   if (!readAway(sessionId, env) && word?.word !== "brb") {
     if (word?.word === "back") return context(NOT_AWAY_TEXT);

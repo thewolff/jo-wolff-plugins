@@ -141,6 +141,28 @@ test("away, owner pending: away.json unchanged; the reply line, the pending text
     assert.ok(b.read(join(b.stateDir("s1"), "digest.md")).length > 8000);
     assert.ok(r.ctx.startsWith(`${bandReplyLine(ID)}\n\n${PENDING_BAND_TEXT}\n\nbrb digest — held since`), r.ctx.slice(0, 400));
     assert.match(r.ctx, /more lines; full digest: /);
+    assert.ok(r.ctx.endsWith(BAND_AWAY_RULES), "the digest is cut, not the away instruction or Band's rules");
+    assert.ok(r.ctx.includes("While away:\n1."));
+  } finally {
+    b.release();
+  }
+});
+
+test("away, owner pending carries the away instruction and Band's rules once each, after the digest; nothing is written", () => {
+  const b = owned();
+  try {
+    say(b, "brb lunch @x/y");
+    hold("s1", "Pick the retry limit", { env: b.env });
+    const before = files(b);
+    const r = say(b, "pending");
+    assert.deepEqual(files(b), before, "pending writes nothing, the new-turn reset included");
+    const digestAt = r.ctx.indexOf("brb digest — held since");
+    const awayAt = r.ctx.indexOf("Jo is away (lunch). Keep working");
+    assert.ok(digestAt > 0 && awayAt > digestAt, r.ctx.slice(0, 600));
+    assert.equal(r.ctx.split("While away:\n1.").length, 2, "the away instruction once");
+    assert.equal(r.ctx.split(BAND_AWAY_RULES).length, 2, "Band's rules once");
+    assert.ok(r.ctx.endsWith(BAND_AWAY_RULES));
+    assert.ok(r.ctx.includes("1 item held so far."));
   } finally {
     b.release();
   }
