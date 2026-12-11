@@ -20,6 +20,7 @@
 //   recordToolCall / recordPrompt  the Codex tool log's writers (one append per call)
 //   toolHistory / promptHistory    its readers; null when there is no readable log
 //   cleanToolLogs                  moves log files idle for more than 7 days to the Trash
+//   codexAnswer / codexRunOptions  print an answer as Codex applies it: a Stop block is exit 2
 //
 // The tool log, Codex only (plan U3): ${XDG_STATE_HOME:-~/.local/state}/<plugin>/codex-tools/,
 // one current file per session, `<session_id>.jsonl`, plus rotated segments
@@ -177,6 +178,47 @@ const OUTPUT = {
 };
 const PERMISSION_DECISION = ["behavior", "interrupt", "message", "updatedInput", "updatedPermissions"];
 const DECISIONS = { PreToolUse: ["block"], PostToolUse: ["block"], UserPromptSubmit: ["block"], Stop: ["block"], SubagentStop: ["block"] };
+
+/**
+ * What a hook prints and how it exits on Codex, for its answer `out` to `event` (plan U5):
+ * `{ stdout, stderr, code }`. A Stop or SubagentStop block, `decision: "block"` or (Stop having
+ * no hookSpecificOutput on Codex) a continuation in `hookSpecificOutput.additionalContext`, is
+ * exit 2 with the reason on stderr: Codex marks the JSON block Failed and does not continue the
+ * turn, but continues it on exit 2 (fixtures stop-block/007 and stop-exit2/007). Any other answer
+ * is codexOutput's JSON on stdout, exit 0, or nothing when nothing is left.
+ */
+export function codexAnswer(event, out) {
+  if (isObject(out) && (event === "Stop" || event === "SubagentStop")) {
+    const cont = isObject(out.hookSpecificOutput) ? out.hookSpecificOutput.additionalContext : undefined;
+    const reason = out.decision === "block" ? out.reason : cont;
+    if (typeof reason === "string" && reason) return { stdout: "", stderr: reason, code: 2 };
+  }
+  const kept = codexOutput(event, out);
+  return { stdout: kept ? JSON.stringify(kept) : "", stderr: "", code: 0 };
+}
+
+/**
+ * runHook options (lib/hook-runner.mjs `write` and `exit`) that print a hook's answer the way
+ * codexAnswer says, when the harness is Codex; `{}` otherwise, so Claude Code keeps the runner's
+ * own stdout and exit 0. A fault's failed-open systemMessage goes through the same path.
+ */
+export function codexRunOptions(event, env = process.env) {
+  if (harnessOf(env) !== "codex") return {};
+  let code = 0;
+  return {
+    write: (text, done) => {
+      let out = null;
+      try { out = JSON.parse(text); } catch { /* not JSON: printed as is */ }
+      const a = out === null ? { stdout: text, stderr: "", code: 0 } : codexAnswer(event, out);
+      code = a.code;
+      const stream = a.code === 2 ? process.stderr : process.stdout;
+      const body = a.code === 2 ? a.stderr : a.stdout;
+      if (!body) return done();
+      stream.write(body, done);
+    },
+    exit: (c) => process.exit(c === 0 ? code : c),
+  };
+}
 
 /** The output with the fields Codex does not support removed; null when nothing is left. */
 export function codexOutput(event, output) {

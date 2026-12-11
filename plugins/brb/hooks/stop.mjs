@@ -21,6 +21,7 @@
 // OMP spawns this same file with BRB_HARNESS=omp (omp/brb-omp.ts) and reads the same JSON.
 
 import { runHook, invokedDirectly } from "../lib/hook-runner.mjs";
+import { codexRunOptions } from "../lib/harness.mjs";
 import { decideStop } from "../lib/stop-core.mjs";
 
 /**
@@ -31,4 +32,4 @@ export function handle(input, { env = process.env } = {}) {
   return decideStop(input, { env });
 }
 
-if (invokedDirectly(import.meta.url)) runHook("Stop", import.meta.url, { plugin: "brb", quiet: false });
+if (invokedDirectly(import.meta.url)) runHook("Stop", import.meta.url, { plugin: "brb", quiet: false, ...codexRunOptions("Stop") });

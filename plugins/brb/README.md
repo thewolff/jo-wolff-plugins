@@ -542,6 +542,15 @@ the first scenario that proves it; `e2e/live-run.sh` runs every scenario for the
 the `state` field of `.claude-plugin/plugin.json` names what the plugin keeps outside the
 worktree and `scripts/prune.mjs` removes what is older than its retention.
 
+## Codex
+
+Codex reads `hooks/hooks.codex.json` (named by `.codex-plugin/plugin.json`): `hooks/hooks.json` without `modules`, plus `hooks/codex-tool-log.mjs`, which only Codex runs (declared in `hooks/codex-only-entries.json`).
+
+- **Tool-less stops:** Codex's transcript has no `tool_use` rows, so the Stop hook counts the calls made since the last stop from brb's Codex tool log, `${XDG_STATE_HOME:-~/.local/state}/brb/codex-tools/<session_id>.jsonl` (folder 0700, files 0600, one line per completed call, at most 32 KiB a line; files idle for 7 days move to `~/.Trash` at SessionStart, and on Linux they stay on disk). With no log the stop falls back to the same-message rule, as with no transcript.
+- **Continuing the turn:** Codex continues a turn only on exit code 2. The backstop and keep-working answers are exit 2 with the reason on stderr; a release or on-fire line is a JSON `systemMessage`, exit 0. The UserPromptSubmit block drops `suppressOriginalPrompt`, a field Codex rejects.
+- **Known limit:** rarely, when two rotated log files start in the same millisecond, one recent call can drop from the history, and a stop can then count as tool-less when it was not. Accepted by Jo (2026-12-11).
+- No mod: the away band and the transcript hiding are Claude Code only.
+
 ## Developing
 
 `node --test` from `plugins/brb/` runs everything: the state round-trip, the splitter, the three

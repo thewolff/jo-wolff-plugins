@@ -81,6 +81,7 @@
 // stdout itself.
 
 import { logError, runHook, invokedDirectly } from "../lib/hook-runner.mjs";
+import { codexRunOptions } from "../lib/harness.mjs";
 import { clearReturned, endHold, showItem, tickItem } from "../lib/back.mjs";
 import { digestPath, freshAway, nextHold, readAway, readChecklist, readDigest, renderDigest, withAwayLock, writeAway } from "../lib/state.mjs";
 import { AWAY_NOTICE, NOT_AWAY_TEXT, NO_OPEN_TEXT, alreadyAwayText, awayInstruction, cappedReason, digestWord, holdCommand, stalePressText, surfaceWord } from "../lib/text.mjs";
@@ -193,4 +194,4 @@ export function handle(input, { env = process.env, now = () => new Date().toISOS
   });
 }
 
-if (invokedDirectly(import.meta.url)) runHook("UserPromptSubmit", import.meta.url, { plugin: "brb", quiet: false });
+if (invokedDirectly(import.meta.url)) runHook("UserPromptSubmit", import.meta.url, { plugin: "brb", quiet: false, ...codexRunOptions("UserPromptSubmit") });

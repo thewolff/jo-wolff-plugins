@@ -12,10 +12,12 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  LINE_MAX_BYTES, LOG_MAX_CHARS, codexOutput, recordPrompt, filesTouched, harnessOf, lastAssistantMessage, promptHistory, recordToolCall, shellCommand, toolHistory, toolLogDir,
+  LINE_MAX_BYTES, LOG_MAX_CHARS, codexAnswer, codexOutput, recordPrompt, filesTouched, harnessOf, lastAssistantMessage, promptHistory, recordToolCall, shellCommand, toolHistory, toolLogDir,
 } from "../lib/harness.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+/** Every plugin that vendors lib/harness.mjs (D10). */
+const HARNESS_COPIES = ["output-types", "ctx-watch", "brb"];
 const REPO = join(HERE, "..", "..", "..");
 const RUN2 = join(HERE, "fixtures", "codex-0.175.0-run2", "records");
 const CLAUDE = join(HERE, "fixtures", "claude-2.1.345-plugin-root");
@@ -332,9 +334,9 @@ test("ctx-watch recorder (R9): a Codex user prompt is recorded with its turn_id;
   assert.deepEqual(toolHistory("ctx-watch", prompt.session_id, { env }), []);
 });
 
-test("harness.mjs copies (D10): output-types' and ctx-watch's copies are byte-identical to plugin-kit's", () => {
+test("harness.mjs copies (D10): every plugin's copy is byte-identical to plugin-kit's", () => {
   const source = readFileSync(join(HERE, "..", "lib", "harness.mjs"));
-  for (const p of ["output-types", "ctx-watch"]) assert.ok(readFileSync(join(REPO, "plugins", p, "lib", "harness.mjs")).equals(source), `${p}/lib/harness.mjs differs; copy plugin-kit/lib/harness.mjs again`);
+  for (const p of HARNESS_COPIES) assert.ok(readFileSync(join(REPO, "plugins", p, "lib", "harness.mjs")).equals(source), `${p}/lib/harness.mjs differs; copy plugin-kit/lib/harness.mjs again`);
 });
 
 // ---- review round 1 (R16, R17, R20, permissions, R19) ----
@@ -513,4 +515,50 @@ test(`tool log (${TIE_LIMIT}): 06 paused before its rename while 05 rotates and 
   const cap = statSync(join(toolLogDir(PLUGIN, env), `${SID}.jsonl`)).size;
   recordToolCall(PLUGIN, call("06"), { env, now: 0, maxBytes: cap, beforeRotate: () => recordToolCall(PLUGIN, call("05"), { env, now: 0, maxBytes: cap }) });
   assert.deepEqual([...toolHistory(PLUGIN, SID, { env }).map((c) => c.tool_use_id)].sort(), ["01", "02", "03", "04", "05", "06"]);
+});
+
+// ---- part 4: answers Codex applies (plan U5 "Must stay true") ----
+
+test("codexAnswer: a Stop or SubagentStop block becomes exit 2 with the reason on stderr, as Codex continues the turn only for that (stop-exit2 vs stop-block captures)", () => {
+  assert.deepEqual(codexAnswer("Stop", { decision: "block", reason: "R", systemMessage: "m" }), { stdout: "", stderr: "R", code: 2 });
+  assert.deepEqual(codexAnswer("SubagentStop", { decision: "block", reason: "R" }), { stdout: "", stderr: "R", code: 2 });
+  // Stop has no hookSpecificOutput on Codex; a continuation carried there (brb keep-working) is the same exit 2.
+  assert.deepEqual(codexAnswer("Stop", { hookSpecificOutput: { hookEventName: "Stop", additionalContext: "keep going" } }), { stdout: "", stderr: "keep going", code: 2 });
+  assert.equal(rec("stop-exit2/007-Stop-claude-root.json").responded.exitCode, 2);
+});
+
+test("codexAnswer: a Stop warning stays JSON on stdout, exit 0; nothing to say is empty stdout", () => {
+  assert.deepEqual(codexAnswer("Stop", { systemMessage: "m" }), { stdout: JSON.stringify({ systemMessage: "m" }), stderr: "", code: 0 });
+  for (const out of [null, undefined, {}, "", { continue: true }]) assert.deepEqual(codexAnswer("Stop", out), { stdout: "", stderr: "", code: 0 }, JSON.stringify(out));
+});
+
+test("codexAnswer: a UserPromptSubmit block stays JSON (Codex applies it, ups-block capture), with fields Codex rejects removed", () => {
+  const out = { decision: "block", reason: "r", systemMessage: "s", hookSpecificOutput: { hookEventName: "UserPromptSubmit", suppressOriginalPrompt: true } };
+  assert.deepEqual(JSON.parse(codexAnswer("UserPromptSubmit", out).stdout), { decision: "block", reason: "r", systemMessage: "s" });
+  assert.equal(codexAnswer("UserPromptSubmit", out).code, 0);
+  assert.equal(rec("ups-block/004-UserPromptSubmit-claude-root.json").responded.stdout.decision, "block");
+});
+
+test("codexAnswer: injector answers Codex applies pass through unchanged", () => {
+  for (const [event, out] of [
+    ["SessionStart", { systemMessage: "s", hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: "c" } }],
+    ["UserPromptSubmit", { hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: "c" } }],
+    ["PreCompact", { systemMessage: "s" }],
+  ]) assert.deepEqual(JSON.parse(codexAnswer(event, out).stdout), out, event);
+});
+
+const ANSWER_HOOK = join(HERE, "harness", "codex-answer-hook.mjs");
+function runAnswer(event, answer, env) {
+  return spawnSync(process.execPath, [ANSWER_HOOK, event], { input: JSON.stringify({ hook_event_name: event, answer }), env, encoding: "utf8", timeout: 20_000 });
+}
+
+test("codexRunOptions: under Codex a runHook Stop block exits 2 with the reason on stderr; under Claude Code the same answer is JSON on stdout, exit 0", () => {
+  const { env } = stateEnv();
+  const block = { decision: "block", reason: "finish the report" };
+  const codex = runAnswer("Stop", block, codexEnv(env));
+  assert.deepEqual([codex.status, codex.stdout, codex.stderr], [2, "", "finish the report"]);
+  const claude = runAnswer("Stop", block, { ...env, CLAUDE_PLUGIN_ROOT: "<plugin-root>" });
+  assert.deepEqual([claude.status, JSON.parse(claude.stdout), claude.stderr], [0, block, ""]);
+  const warn = runAnswer("Stop", { systemMessage: "w" }, codexEnv(env));
+  assert.deepEqual([warn.status, JSON.parse(warn.stdout)], [0, { systemMessage: "w" }]);
 });
