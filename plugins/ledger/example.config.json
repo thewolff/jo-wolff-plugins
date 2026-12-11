@@ -55,6 +55,7 @@
     ],
     "models": null,
     "profiles": null,
+    "timeoutSeconds": null,
     "maxRounds": 3,
     "judgeCommand": null,
     "claudexDirs": ["~/agent-scratch/{repo}"],

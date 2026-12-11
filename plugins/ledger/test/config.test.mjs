@@ -101,3 +101,36 @@ test("ledger config prints every leaf key with its source, the two file paths an
   assert.match(r.out, /^database: .*ledger\.db \(own file: only the plugin's cc_ tables\)$/m);
   assert.equal(describeConfig(loadConfig({ env: { HOME: box.home }, home: box.home })).split("\n").length, leafKeys().length + 2);
 });
+
+test("review.timeoutSeconds: a per-lab map of whole seconds from the user file is applied", () => {
+  const b = sandbox();
+  b.writeConfig({ review: { timeoutSeconds: { kimi: 600 } } });
+  const r = loadConfig({ env: { ...b.env, LEDGER_DB: "" }, home: b.home, cwd: b.work });
+  assert.deepEqual(r.config.review.timeoutSeconds, { kimi: 600 });
+  assert.equal(r.sources["review.timeoutSeconds"], "user file");
+  assert.deepEqual(r.notices, []);
+});
+
+test("review.timeoutSeconds: any bad value rejects the whole key with one notice and leaves null", () => {
+  for (const bad of [{ kimi: 30 }, { kimi: 1801 }, { kimi: 600.5 }, { kimi: "600" }, { kimi: [600] }, { kimi: 600, codex: 0 }, 600, [600], "600"]) {
+    const b = sandbox();
+    b.writeConfig({ review: { timeoutSeconds: bad } });
+    const r = loadConfig({ env: { ...b.env, LEDGER_DB: "" }, home: b.home, cwd: b.work });
+    assert.equal(r.config.review.timeoutSeconds, null, JSON.stringify(bad));
+    assert.equal(r.sources["review.timeoutSeconds"], "default", JSON.stringify(bad));
+    assert.equal(r.notices.length, 1, JSON.stringify(bad));
+    assert.match(r.notices[0], /review\.timeoutSeconds must be \{lab: seconds 60-1800\}\|null; ignoring it$/);
+  }
+  const edge = sandbox();
+  edge.writeConfig({ review: { timeoutSeconds: { kimi: 60, codex: 1800 } } });
+  assert.deepEqual(loadConfig({ env: { ...edge.env, LEDGER_DB: "" }, home: edge.home, cwd: edge.work }).config.review.timeoutSeconds, { kimi: 60, codex: 1800 });
+});
+
+test("review.timeoutSeconds in a project file is ignored with the user-file-only notice", () => {
+  const b = sandbox();
+  writeFileSync(join(b.work, PROJECT_FILE), JSON.stringify({ review: { timeoutSeconds: { kimi: 600 } } }));
+  const r = loadConfig({ env: { ...b.env, LEDGER_DB: "" }, home: b.home, cwd: b.work });
+  assert.equal(r.config.review.timeoutSeconds, null);
+  assert.equal(r.notices.length, 1);
+  assert.match(r.notices[0], /review is read from the user file only; ignoring it here/);
+});
