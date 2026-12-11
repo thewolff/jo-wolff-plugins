@@ -480,3 +480,24 @@ test("tool log (R20 follow-up): two ids sharing their first 256 characters, plus
   assert.notEqual(h[0].tool_use_id, h[1].tool_use_id);
   for (const c of h) assert.ok(c.tool_use_id.length <= 256 && c.truncated);
 });
+
+test("tool log (R16, Jo's decision): a late write into a rotated segment does not make it newest; with a two-record cap, 06 paused after open, 02-04 appended, then 07, keeps 03,04,06,07", () => {
+  const { env } = stateEnv();
+  const cap = 2 * seed(env, ["01"]);
+  let ran = false;
+  recordToolCall(PLUGIN, call("06"), {
+    env,
+    maxBytes: cap,
+    beforeWrite: () => {
+      for (const id of ["02", "03", "04"]) {
+        const r = spawnSync(process.execPath, [WRITER, PLUGIN, JSON.stringify(call(id)), String(cap)], { env, encoding: "utf8" });
+        assert.equal(r.status, 0, r.stderr);
+      }
+      ran = true;
+    },
+  });
+  assert.ok(ran);
+  recordToolCall(PLUGIN, call("07"), { env, maxBytes: cap });
+  const ids = toolHistory(PLUGIN, SID, { env }).map((c) => c.tool_use_id);
+  for (const id of ["03", "04", "06", "07"]) assert.ok(ids.includes(id), `${id} lost: got ${ids}`);
+});

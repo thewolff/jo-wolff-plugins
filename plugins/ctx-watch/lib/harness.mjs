@@ -27,8 +27,10 @@
 // rewrites a file. When the current file has reached the cap, the writer renames it to a segment
 // name no other writer can choose (time, pid and random bytes), so a rename never replaces a file
 // and a second writer that saw the same full file renames only the newer, smaller one. Segments
-// are ordered by their last write (mtime, nanoseconds), never by name: a writer that chose its
-// name earlier can rename later, and its segment then holds the newer lines (R16). Rotated
+// are ordered by the `ts` of their first line, never by name or mtime: a writer that chose its
+// name earlier can rename later (R16), and a late write into a rotated segment changes its mtime
+// but not its first line (Jo's decision). A writer whose file was rotated or pruned between its
+// open and its write also appends the line to the current file. Rotated
 // segments are pruned newest-first past the first one that brings their total to the cap, so at
 // least one cap of rotated history is kept beside the current file; older history is lost, and
 // that loss is the only loss. Readers read the current file first and list the segments after
@@ -50,7 +52,7 @@
 // The log records what Jo types (ctx-watch's prompts), so its folder is 0700 and its files 0600
 // whatever the umask (manager's ruling).
 
-import { chmodSync, closeSync, existsSync, fchmodSync, fstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, fchmodSync, fstatSync, mkdirSync, readSync, openSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createHash, randomBytes } from "node:crypto";
@@ -228,7 +230,12 @@ const SEGMENT = /^(.+)\.(\d{15}-\d{20}-\d+-[0-9a-f]{12})\.jsonl$/;
 const segmentName = (sessionId) =>
   `${sessionId}.${String(Date.now()).padStart(15, "0")}-${String(process.hrtime.bigint()).padStart(20, "0")}-${process.pid}-${randomBytes(6).toString("hex")}.jsonl`;
 
-/** The session's rotated segments, oldest last write first (the name breaks a tie); one removed meanwhile is left out. */
+/**
+ * The session's rotated segments, oldest first by the `ts` of their first line (the name breaks a
+ * tie); one removed meanwhile is left out. A segment only grows at its end, so its first line never
+ * changes once rotated, and a late write into it cannot make it look newer (R16, Jo's decision).
+ * A segment with no readable first line sorts first, so it is pruned before any dated one.
+ */
 function segments(dir, sessionId) {
   let names;
   try { names = readdirSync(dir); } catch { return []; }
@@ -236,9 +243,26 @@ function segments(dir, sessionId) {
   for (const n of names) {
     const m = SEGMENT.exec(n);
     if (!m || m[1] !== sessionId) continue;
-    try { found.push({ f: join(dir, n), n, t: statSync(join(dir, n), { bigint: true }).mtimeNs }); } catch { /* pruned meanwhile */ }
+    found.push({ f: join(dir, n), n, t: firstTs(join(dir, n)) });
   }
   return found.sort((a, b) => (a.t < b.t ? -1 : a.t > b.t ? 1 : a.n < b.n ? -1 : a.n > b.n ? 1 : 0)).map((x) => x.f);
+}
+
+/** The `ts` of a log file's first line, or "" when it has none (missing, empty, or unparsable). */
+function firstTs(f) {
+  let fd;
+  try {
+    fd = openSync(f, "r");
+    const buf = Buffer.alloc(LINE_MAX_BYTES);
+    const n = readSync(fd, buf, 0, buf.length, 0);
+    const first = buf.subarray(0, n).toString("utf8").split("\n")[0];
+    const ts = JSON.parse(first)?.ts;
+    return typeof ts === "string" ? ts : "";
+  } catch {
+    return "";
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
 }
 
 function appendLine(plugin, sessionId, line, { env, maxBytes, beforeRotate, beforeAppend, beforeWrite }) {
@@ -274,12 +298,18 @@ function appendLine(plugin, sessionId, line, { env, maxBytes, beforeRotate, befo
       fchmodSync(fd, 0o600);
       if (attempt === 1) beforeWrite?.();
       writeSync(fd, text);
-      kept = fstatSync(fd).nlink > 0;
+      // Kept only when the file written is still the current one. A file rotated since the open
+      // (another inode now holds the name) may be pruned later, so the line is also appended to
+      // the current file; readers keep one copy per id.
+      const st = fstatSync(fd);
+      let now = null;
+      try { now = statSync(current); } catch { /* no current file: the next try creates it */ }
+      kept = st.nlink > 0 && now !== null && now.ino === st.ino && now.dev === st.dev;
     } finally {
       closeSync(fd);
     }
     if (kept) return;
-    if (attempt >= WRITE_TRIES) throw new Error(`tool log line written ${WRITE_TRIES} times into a file already pruned; not recorded`);
+    if (attempt >= WRITE_TRIES) throw new Error(`tool log line written ${WRITE_TRIES} times into a file already rotated or pruned; not recorded in the current file`);
   }
 }
 
