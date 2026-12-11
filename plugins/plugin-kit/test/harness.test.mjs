@@ -17,7 +17,7 @@ import {
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 /** Every plugin that vendors lib/harness.mjs (D10). */
-const HARNESS_COPIES = ["output-types", "ctx-watch", "brb", "ask-graham"];
+const HARNESS_COPIES = ["output-types", "ctx-watch", "brb", "ask-graham", "i-have-audhd"];
 const REPO = join(HERE, "..", "..", "..");
 const RUN2 = join(HERE, "fixtures", "codex-0.175.0-run2", "records");
 const CLAUDE = join(HERE, "fixtures", "claude-2.1.345-plugin-root");

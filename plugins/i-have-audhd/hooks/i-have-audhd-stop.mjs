@@ -109,6 +109,7 @@ import { lastIncompleteTodos, reportQuestion, todoJudgeContext } from "../trigge
 import { badNewsGate, badNewsQuestion } from "../triggers/bad-news-lexicon.mjs";
 import { linksJudgeJobs } from "../triggers/links-judge.mjs";
 import { askJudge, resolveJudge, judgeSources } from "../judge/ask.mjs";
+import { codexAnswer, harnessOf } from "../lib/harness.mjs";
 
 // restate-resumed-thread's judge question. Static per rule — variable data rides in the context
 // (the verdict cache keys on the whole prompt either way).
@@ -731,9 +732,18 @@ async function main() {
 }
 
 // The one write to stdout: main's object, plus the fault warning line when this run had a fault.
+// On Codex (lib/harness.mjs harnessOf) a block is exit 2 with the reason on stderr, the only
+// continuation Codex applies; anything else is the same JSON, exit 0 (codexAnswer).
 function emit(out) {
   const warning = faultWarning(HOOK_FILE);
   if (warning) out.systemMessage = out.systemMessage ? `${out.systemMessage}\n${warning}` : warning;
+  if (harnessOf(process.env) === "codex") {
+    const a = codexAnswer("Stop", out);
+    if (a.stdout) process.stdout.write(a.stdout);
+    if (a.stderr) process.stderr.write(a.stderr);
+    process.exitCode = a.code;
+    return;
+  }
   if (Object.keys(out).length) process.stdout.write(JSON.stringify(out));
 }
 

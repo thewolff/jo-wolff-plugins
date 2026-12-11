@@ -222,6 +222,12 @@ unparseable profile, an unwritable state directory) exits 0, blocks nothing, wri
 `<file> <reason>` line to `errors.log`, and shows one warning line naming the hook and the log.
 A judge that cannot answer is never a pass: see the judge contract below.
 
+## Codex
+
+Codex reads `hooks/hooks.json` as Claude Code does. The Stop hook checks the payload's `last_assistant_message`. Codex continues a turn only on exit code 2, so on Codex a block is exit 2 with the reason on stderr, and every other answer is the same JSON, exit 0. `stop_hook_active` ends the loop on Codex as on Claude Code.
+
+- **Gap (held for Jo, plan G12):** the unfinished-todo trigger of `report-what-you-did-not-do` reads Claude Code's TodoWrite list from the transcript. Codex has no TodoWrite, so on Codex that trigger never fires.
+
 ## Configuring a profile
 
 Optional. Reader traits and enforcement live in one JSON file, resolved from
