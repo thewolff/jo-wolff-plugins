@@ -38,7 +38,8 @@
 // one record.
 //
 // Disk bound (R20, manager's revised ruling): every serialized line, JSON plus newline in UTF-8,
-// is at most LINE_MAX_BYTES (32 KiB): id and name fields are cut to 256 characters and the
+// is at most LINE_MAX_BYTES (32 KiB): id and name fields over 256 characters become a prefix plus
+// hash (240 characters) and the
 // response, input or prompt is shortened until the line fits, marked truncated; a line is never
 // written whole past the maximum. Each writer decides on its own whether the file is full, so N
 // writers that all decide under the cap at once each append one line: a file passes
@@ -49,10 +50,10 @@
 // The log records what Jo types (ctx-watch's prompts), so its folder is 0700 and its files 0600
 // whatever the umask (manager's ruling).
 
-import { chmodSync, closeSync, existsSync, fchmodSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, fchmodSync, fstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 
 /** output-types' RECORD_MAX_CHARS (plugins/output-types/lib/receipts.mjs): input and response together. */
 export const LOG_MAX_CHARS = 24_000;
@@ -66,11 +67,16 @@ export const SEGMENT_MAX_BYTES = 1024 * 1024;
 export const LOG_RETENTION_DAYS = 7;
 // A session id names a file, so it is bounded as well as restricted.
 const SESSION_ID = /^[A-Za-z0-9-]{1,128}$/;
-/** An id or name field (tool_use_id, turn_id, tool_name) longer than this is cut, and the line marked truncated. */
+/** An id or name field (tool_use_id, turn_id, tool_name) longer than this is cut to a prefix plus hash, and the line marked truncated. */
 const FIELD_MAX_CHARS = 256;
+/** How many times a line whose file was pruned under it is written again (R16 follow-up). */
+const WRITE_TRIES = 3;
 
 const lineBytes = (line) => Buffer.byteLength(`${JSON.stringify(line)}\n`);
-const cutField = (v) => (typeof v === "string" && v.length > FIELD_MAX_CHARS ? v.slice(0, FIELD_MAX_CHARS) : v);
+// An over-long id or name keeps its first 200 characters and the first 32 hex characters of the
+// whole value's SHA-256, so two values sharing a prefix stay distinct and a retry of one still
+// matches itself (R20 follow-up); 240 characters in all.
+const cutField = (v) => (typeof v === "string" && v.length > FIELD_MAX_CHARS ? `${v.slice(0, 200)}~sha256:${createHash("sha256").update(v).digest("hex").slice(0, 32)}` : v);
 
 /**
  * The line cut to at most LINE_MAX_BYTES serialized: id and name fields to FIELD_MAX_CHARS, then
@@ -235,7 +241,7 @@ function segments(dir, sessionId) {
   return found.sort((a, b) => (a.t < b.t ? -1 : a.t > b.t ? 1 : a.n < b.n ? -1 : a.n > b.n ? 1 : 0)).map((x) => x.f);
 }
 
-function appendLine(plugin, sessionId, line, { env, maxBytes, beforeRotate, beforeAppend }) {
+function appendLine(plugin, sessionId, line, { env, maxBytes, beforeRotate, beforeAppend, beforeWrite }) {
   const dir = toolLogDir(plugin, env);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   chmodSync(dir, 0o700);
@@ -255,13 +261,25 @@ function appendLine(plugin, sessionId, line, { env, maxBytes, beforeRotate, befo
     prune(dir, sessionId, maxBytes);
   }
   beforeAppend?.();
-  // One O_APPEND write; the file is 0600 whatever the umask, and a rename keeps that mode.
-  const fd = openSync(current, "a", 0o600);
-  try {
-    fchmodSync(fd, 0o600);
-    writeSync(fd, `${JSON.stringify(line)}\n`);
-  } finally {
-    closeSync(fd);
+  // One O_APPEND write; the file is 0600 whatever the umask, and a rename keeps that mode. A
+  // writer that opened the current file and was then overtaken by rotations can find its file
+  // pruned (link count 0) after writing: the line went nowhere, so it is written again to the
+  // current file, up to WRITE_TRIES times; a copy that did survive is dropped by the readers'
+  // dedup on id. Past the tries it throws, which the hook runner logs as one errors.log line.
+  const text = `${JSON.stringify(line)}\n`;
+  for (let attempt = 1; ; attempt++) {
+    const fd = openSync(current, "a", 0o600);
+    let kept;
+    try {
+      fchmodSync(fd, 0o600);
+      if (attempt === 1) beforeWrite?.();
+      writeSync(fd, text);
+      kept = fstatSync(fd).nlink > 0;
+    } finally {
+      closeSync(fd);
+    }
+    if (kept) return;
+    if (attempt >= WRITE_TRIES) throw new Error(`tool log line written ${WRITE_TRIES} times into a file already pruned; not recorded`);
   }
 }
 
@@ -281,7 +299,7 @@ function prune(dir, sessionId, maxBytes) {
  * that is not 1 to 128 of [A-Za-z0-9-] or a payload that is not a tool call. Throws on a write fault (the
  * hook runner logs it and exits 0).
  */
-export function recordToolCall(plugin, payload, { env = process.env, now = Date.now(), maxBytes = SEGMENT_MAX_BYTES, beforeRotate, beforeAppend } = {}) {
+export function recordToolCall(plugin, payload, { env = process.env, now = Date.now(), maxBytes = SEGMENT_MAX_BYTES, beforeRotate, beforeAppend, beforeWrite } = {}) {
   if (!isObject(payload) || typeof payload.session_id !== "string" || !SESSION_ID.test(payload.session_id)) return false;
   if (typeof payload.tool_name !== "string" || typeof payload.tool_use_id !== "string") return false;
   let input = payload.tool_input ?? null;
@@ -305,7 +323,7 @@ export function recordToolCall(plugin, payload, { env = process.env, now = Date.
     tool_response: response,
     ...(truncated ? { truncated: true } : {}),
   }, ["tool_response", "tool_input"]);
-  appendLine(plugin, payload.session_id, line, { env, maxBytes, beforeRotate, beforeAppend });
+  appendLine(plugin, payload.session_id, line, { env, maxBytes, beforeRotate, beforeAppend, beforeWrite });
   return true;
 }
 

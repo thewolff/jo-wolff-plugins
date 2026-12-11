@@ -6,6 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -393,12 +394,12 @@ test("tool log (R20, revised ruling): every serialized line is at most LINE_MAX_
   }
   const h = toolHistory(PLUGIN, SID, { env });
   assert.deepEqual(h.map((c) => c.truncated), [true, true, true, true, true]);
-  assert.equal(h[3].tool_use_id, "i".repeat(256));
+  assert.equal(h[3].tool_use_id, `${"i".repeat(200)}~sha256:${createHash("sha256").update("i".repeat(180_000)).digest("hex").slice(0, 32)}`);
   // Cut to fit, not emptied: the three-byte response keeps about LINE_MAX_BYTES / 3 characters.
   assert.ok(h[1].response_text.length > LINE_MAX_BYTES / 3 - 200, `${h[1].response_text.length} characters kept`);
   recordPrompt(PLUGIN, { session_id: SID, turn_id: "t".repeat(180_000), prompt: "\u0001".repeat(30_000) }, { env, maxBytes: 1 << 30 });
   assert.ok(lastLineBytes(env) <= LINE_MAX_BYTES, `prompt: ${lastLineBytes(env)} bytes`);
-  assert.equal(promptHistory(PLUGIN, SID, { env })[0].turn_id, "t".repeat(256));
+  assert.equal(promptHistory(PLUGIN, SID, { env })[0].turn_id, `${"t".repeat(200)}~sha256:${createHash("sha256").update("t".repeat(180_000)).digest("hex").slice(0, 32)}`);
 });
 
 test("tool log (R20 bound): 16 writers that all decided under the cap overshoot it by at most 16 x LINE_MAX_BYTES, with maximal records", async () => {
@@ -444,4 +445,38 @@ test("codexOutput (R19): PermissionRequest's nested decision keeps only its sche
   assert.deepEqual(out, { hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "allow", updatedInput: { anything: { nested: true } } } } });
   assert.equal(codexOutput("PermissionRequest", { hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "ask" } } }), null);
   assert.equal(codexOutput("PermissionRequest", { hookSpecificOutput: { hookEventName: "PermissionRequest", decision: "allow" } }), null);
+});
+
+// ---- review round 3 (manager's single further cycle) ----
+
+test("tool log (R16 follow-up): a write paused after opening, while another process appends four calls across two rotations that prune its file, still survives", () => {
+  const { env } = stateEnv();
+  const cap = 2 * seed(env, ["01"]);
+  let ran = false;
+  recordToolCall(PLUGIN, call("06"), {
+    env,
+    maxBytes: cap,
+    beforeWrite: () => {
+      for (const id of ["02", "03", "04", "05"]) {
+        const r = spawnSync(process.execPath, [WRITER, PLUGIN, JSON.stringify(call(id)), String(cap)], { env, encoding: "utf8" });
+        assert.equal(r.status, 0, r.stderr);
+      }
+      ran = true;
+    },
+  });
+  assert.ok(ran);
+  const ids = toolHistory(PLUGIN, SID, { env }).map((c) => c.tool_use_id);
+  assert.deepEqual(ids.slice(-4), ["03", "04", "05", "06"], `got ${ids}`);
+});
+
+test("tool log (R20 follow-up): two ids sharing their first 256 characters, plus a retry of the first, are two history entries", () => {
+  const { env } = stateEnv();
+  const stem = "k".repeat(256);
+  for (const id of [`${stem}A`, `${stem}B`, `${stem}A`]) recordToolCall(PLUGIN, call(id), { env });
+  const raw = readFileSync(join(toolLogDir(PLUGIN, env), `${SID}.jsonl`), "utf8").trim().split("\n");
+  assert.equal(raw.length, 3);
+  const h = toolHistory(PLUGIN, SID, { env });
+  assert.equal(h.length, 2);
+  assert.notEqual(h[0].tool_use_id, h[1].tool_use_id);
+  for (const c of h) assert.ok(c.tool_use_id.length <= 256 && c.truncated);
 });
