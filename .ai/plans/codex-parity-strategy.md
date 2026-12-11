@@ -168,7 +168,7 @@ Each item is a place where Codex parity would be partial. Accepting any of them 
 | D2 | **Strategy:** install this repository's existing Claude-format marketplace natively in Codex, and fix compatibility inside the plugins. No per-plugin adapter like OMP's, and no `/import`. | recommended | F1 shows Codex loads the packaging as it is, and newdle proves it on this machine. `/import` (F13) copies once, so plugin releases would stop reaching Codex. An OMP-style adapter (F11) duplicates what Codex already does. If the U1 probe shows `CLAUDE_PLUGIN_ROOT` not expanding in command strings, the hooks files need the `PLUGIN_ROOT` form; nothing else in this decision changes. |
 | D3 | **Scope:** all 14 plugins, worked in tiers (U4–U8). For each plugin, "works in Codex" means its hooks fire on Codex's equivalent event and tool, and tests pinned to captured Codex payloads prove it. Anything with no Codex equivalent gets a README line instead. | recommended | Jo said "none of my plugins", which is all of them. Tiers order the work by how little each plugin needs. If Jo wants a subset first, cut at a tier boundary. |
 | D4 | **MCP scope:** add `ctx` to Codex. Leave claude.ai connectors and the existing three servers alone. | recommended | F2: only `ctx` is missing. Connectors are out of scope (see above). |
-| D5 | **A Codex-only hooks file only where Claude's cannot load.** brb and ledger get a `.codex-plugin/plugin.json` whose `hooks` entry points at `hooks/hooks.codex.json`. Every other plugin keeps one `hooks.json`. | settled (by code) | Codex prefers `.codex-plugin/plugin.json` to `.claude-plugin/plugin.json` (`exec-server-protocol/src/protocol.rs:49-53`) and honours a `hooks` override in it (hooks docs). Claude Code never reads `.codex-plugin/`. The `modules` key cannot be removed, because it is how Claude Code registers the mods. |
+| D5 | **A Codex-only hooks file only where Claude's cannot load.** brb and ledger get a `.codex-plugin/plugin.json` whose `hooks` entry points at `hooks/hooks.codex.json`. Every other plugin keeps one `hooks.json`. | settled (by code) | Codex prefers `.codex-plugin/plugin.json` to `.claude-plugin/plugin.json` (`exec-server-protocol/src/protocol.rs:49-53`) and honours a `hooks` override in it (hooks docs). Claude Code never reads `.codex-plugin/`. The `modules` key cannot be removed, because it is how Claude Code registers the mods. (v6, manager's ruling) output-types and ctx-watch also get a Codex-only hooks file, here to carry the tool-log recorder (U3), with the entry declared for U2b. |
 | D6 | **ledger's `command` + `args` handlers become single command strings.** | settled (repo convention) | The other 13 plugins use the string form (F4). Claude Code accepts both, so Claude behaviour is unchanged. |
 | D7 | **(v6) Target codex-cli 0.175.0.** | settled (ruling since `f6fce2e`) | The U1 captures were taken on 0.175.0 (`plugins/plugin-kit/test/fixtures/codex-0.175.0-run2/coverage.md`, line 3: "codex-cli 0.175.0"). A later Codex version means re-running the capture and diffing it against these fixtures. |
 | D8 | **What happens to `newdle@contextpress` in Codex when jo-wolff-plugins goes in?** | **unresolved, Jo's call** | Recommended: disable newdle in Codex, matching Claude Code, once U10's author has listed what newdle provides that jo-wolff-plugins does not (its other skills, agents and hooks), so Jo decides with that list in front of them. Blocks U10 only, not the build. |
@@ -287,9 +287,28 @@ U1 ran twice on codex-cli 0.175.0. Run 1 is `plugins/plugin-kit/test/fixtures/co
   - Claude Code reads exactly the files it read before.
   - A plugin without `.codex-plugin/` is loaded by Codex from `.claude-plugin/`, unchanged.
 
+### U2b (v6). Extend U2's drift rule for declared Codex-only entries
+
+This is a change to already-built U2, made by the manager's ruling in the plan repair cycle.
+
+- **Changes:** rule 4 in `plugins/plugin-kit/lib/codex-shape.mjs` (line 196: "a Codex-only file is hooks.json with only the top-level keys Codex rejects removed") gains one allowed difference. The Codex-only file may add hook entries that the plugin declares by event, matcher and command in `hooks/codex-only-entries.json`. Any other difference still fails, including:
+  - an entry added but not declared
+  - a declared entry that is missing from `hooks.codex.json`
+  - a change to an entry `hooks.json` already has
+- **Proof, written failing first:**
+  - Before the change, a fixture whose `hooks.codex.json` adds one declared entry fails rule 4.
+  - After the change, that fixture passes.
+  - A fixture adding an undeclared entry fails.
+  - A fixture declaring an entry that `hooks.codex.json` lacks fails.
+  - brb and ledger, which declare nothing, give the same rule 4 result as before.
+  - output-types and ctx-watch pass with the recorder declared.
+- **Must stay true:**
+  - U2's rules 1–3 and their existing fixtures are unchanged.
+  - A plugin without `codex-only-entries.json` is checked exactly as before.
+
 ### U3. Shared Codex-compat module
 
-Blocked by U1 and its plan-repair gate.
+Blocked by U1 and its plan-repair gate. (v6) Its recorder registration needs U2b.
 
 - **Changes:** `plugins/plugin-kit/lib/harness.mjs` (D10), with these accessors:
   - **Detection (v6):** Codex is detected by `turn_id` being present in the hook payload. Every captured Codex payload carries it (U1 results). U3's test shows no existing Claude fixture in the repository carries it.
@@ -307,10 +326,12 @@ Blocked by U1 and its plan-repair gate.
   - **ctx-watch**, for its missing-ctx warning (U5)
 
   No other plugin reads tool history. ledger keeps its own rows from its own Bash hooks.
-- **Event and matcher.** One PostToolUse entry, matcher `*`, in each of the two plugins' `hooks/hooks.json`. In Codex it fires for every tool call that completes: shell, `apply_patch`, MCP and `collaborationspawn_agent` (U1 results, under the `m=*` tag), including a failed shell call. PreToolUse is not used, because a call refused before running is not a call made.
-  - *Recommended:* the shared `hooks.json`, not a Codex-only file. Built U2's rule 4 (`plugins/plugin-kit/lib/codex-shape.mjs:196`) requires a Codex-only file to equal `hooks.json` minus the top-level keys Codex rejects. A Codex-only recorder entry would therefore fail the built check, and U2 is outside this repair.
-  - The cost is on Claude Code: one recorder process per tool call, which exits without writing (see the Claude path below).
-  - If the manager prefers a Codex-only file, U2's rule 4 needs an allowed-difference for the recorder entry, as its own change.
+- **Event and matcher.** One PostToolUse entry, matcher `*`. In Codex it fires for every tool call that completes: shell, `apply_patch`, MCP and `collaborationspawn_agent` (U1 results, under the `m=*` tag), including a failed shell call. PreToolUse is not used, because a call refused before running is not a call made.
+- **Codex-only registration (v6, manager's ruling).** The recorder entry exists only in a Codex-only hooks file. Claude Code never runs it.
+  - **What output-types and ctx-watch get:** each gets `.codex-plugin/plugin.json`, whose `hooks` entry points at `hooks/hooks.codex.json`. This is the same pattern as brb and ledger (D5), and Codex prefers this manifest (`.codex-plugin` override, U1 results).
+  - **What `hooks/hooks.codex.json` holds:** the plugin's `hooks.json` plus the recorder entry.
+  - **What the plugin declares:** the entry by name, in `hooks/codex-only-entries.json`, a list of `{ "event", "matcher", "command" }` that U2's check reads (see U2b). The file name is *recommended*. Neither harness reads it.
+  - **Claude Code's files for these two plugins stay byte-identical:** `.claude-plugin/plugin.json` and `hooks/hooks.json` have the same git blob hash before and after this work.
 - **Where it lives.** `${XDG_STATE_HOME:-~/.local/state}/<plugin>/codex-tools/<session_id>.jsonl`. That is the state directory `hook-runner` already uses for `errors.log` (`plugins/output-types/lib/hook-runner.mjs:67-68`). Each plugin keeps its own log, because each installs independently.
 - **Keyed to the session.** The file name is the payload's `session_id`. A `session_id` that is not `[A-Za-z0-9-]+` is not recorded, so a payload can never pick a path.
   - A resumed session keeps its `session_id` (`plugins/plugin-kit/test/fixtures/codex-0.175.0-run2/records/resume-subagent/006-PreToolUse-m=_.json` carries the main session's id). Its history therefore continues in the same file.
@@ -329,13 +350,13 @@ Blocked by U1 and its plan-repair gate.
     - output-types' `withRecords` skips with its "no transcript was readable" line (`plugins/output-types/hooks/output-types-stop.mjs:174-176`)
     - `zeroLabel` returns `null`
     - ctx-watch returns `null` (`plugins/ctx-watch/hooks/stop.mjs:65`)
-- **The Claude Code path stays unchanged.** On a payload without `turn_id`, the recorder returns at once and writes nothing. The Stop readers keep reading Claude's transcript through their existing parsers, and never call the tool-log accessor.
-  - **Output:** strips output fields Codex does not support (F8) before printing.
+- **The Claude Code path stays unchanged (v6, manager's ruling).** Claude Code reads `.claude-plugin/plugin.json` and `hooks/hooks.json`, and neither names the recorder, so it never runs on Claude Code. The `turn_id` check inside the recorder stays as a second guard. The Stop readers keep reading Claude's transcript through their existing parsers, and never call the tool-log accessor on Claude Code.
 - **Proof:**
   - Unit tests over the U1 fixtures and the existing Claude fixtures. Each accessor returns the same answer for the equivalent Claude and Codex call.
   - (v6) **The recorder and history accessor are proved per property:**
     - **Records:** feeding `plugins/plugin-kit/test/fixtures/codex-0.175.0-run2/records/main/` PostToolUse fixtures 009, 015, 026, 031 and 037 in order (shell, failed shell, `apply_patch`, MCP probe, ctx) yields five lines. The accessor returns them in that order, with `mcp__ctx__status` recognised as an MCP call to server `ctx`.
-    - **Claude no-op:** feeding every existing Claude PostToolUse fixture in the repository writes no file.
+    - **Claude never runs it:** for output-types and ctx-watch, `git diff --quiet f6fce2e -- plugins/<p>/.claude-plugin/plugin.json plugins/<p>/hooks/hooks.json` passes, and neither file contains the recorder's command. As the second guard, feeding every existing Claude PostToolUse fixture in the repository to the recorder writes no file.
+    - **Codex runs it:** U2's check resolves the Codex hooks file for each of the two plugins to `hooks/hooks.codex.json` through `.codex-plugin/plugin.json`, and that file contains the recorder entry.
     - **Keying:** two fixtures with different `session_id`s write two files. A `session_id` of `../x` writes nothing.
     - **Turn scoping:** lines from an earlier `turn_id` are not counted for the current turn.
     - **Bounds:** a 30,000-character `tool_response` is stored cut, with `truncated: true`. A file pushed past 1 MiB is cut to its newest half on the next write. A repeated `tool_use_id` is written once.
