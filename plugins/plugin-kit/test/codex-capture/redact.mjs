@@ -19,6 +19,8 @@ const OPAQUE = [
   // ChatGPT user ids, encrypted message blobs, and any home path, including one Codex's
   // truncation marker cut short (/Users/so…), which the exact-path replacement cannot match.
   [/\buser-[A-Za-z0-9]{12,}/g, "user-<redacted>"],
+  // Known token prefixes (Linear, GitHub, Slack), wherever they appear.
+  [/\b(lin_api_|ghp_|gho_|ghu_|ghs_|ghr_|github_pat_|xox[abprs]-)[A-Za-z0-9_-]{16,}/g, "<redacted-key>"],
   [/gAAAA[A-Za-z0-9_=-]{20,}/g, "<redacted-encrypted>"],
   [/\/Users\/(?!example\b)[A-Za-z0-9._-]+/g, "/Users/example"],
 ];
@@ -39,7 +41,11 @@ export function makeRedactor({ paths = [], secrets = [] } = {}) {
     for (const [re, rep] of OPAQUE) s = s.replace(re, rep);
     return s;
   };
+  // An environment variable name with a long unbroken run is a credential pasted where a name
+  // belongs (Jo's first capture held one); ordinary names are kept as evidence of the hook's env.
+  const envName = (n) => (typeof n === "string" && /[A-Za-z0-9]{20,}/.test(n) ? "<redacted>" : n);
   const value = (v, key = "") => {
+    if (key === "envNames" && Array.isArray(v)) return v.map((n) => text(envName(n)));
     if (key && SENSITIVE_KEY.test(key) && v !== null && v !== undefined && v !== "") return "<redacted>";
     if (typeof v === "string") {
       // A string that is itself JSON (an MCP tool's text result) is redacted as structure.

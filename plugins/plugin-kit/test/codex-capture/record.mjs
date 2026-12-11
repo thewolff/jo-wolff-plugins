@@ -84,7 +84,8 @@ try { session = readFileSync(join(probe.out, "current-session"), "utf8").trim() 
 
 writeFileSync(`${base}.json`, JSON.stringify({
   session, tag, event, argv: process.argv.slice(1), cwd: process.cwd(), pluginRoot, env,
-  envNames: Object.keys(process.env).sort(), stdin: raw, payload: parsed, transcript,
+  // A name with a long unbroken run is a credential pasted where a name belongs; never record it.
+  envNames: Object.keys(process.env).sort().map((n) => (/[A-Za-z0-9]{20,}/.test(n) ? "<redacted>" : n)), stdin: raw, payload: parsed, transcript,
   responded: response ? { id: response.id ?? null, stdout: response.stdout ?? null, exitCode: response.exitCode ?? 0, stderr: response.stderr ?? null } : null,
 }, null, 2));
 appendFileSync(join(probe.out, "calls.log"), `${stamp} ${event} ${tag}\n`);

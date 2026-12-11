@@ -336,3 +336,32 @@ test("follow-up 4: an empty transcript from a failed session is unknown, never '
   const withMsgs = JSON.stringify({ type: "response_item", payload: { type: "message", role: "developer", content: [{ type: "input_text", text: "other" }] } });
   assert.match(byId(analyze({ records, sessions: ok, transcriptOf: (r) => (r === stop ? withMsgs : null) }), "output.SessionStart.additionalContext").result, /^applied: no/);
 });
+
+test("redact (envNames): a credential-shaped environment variable name is removed; ordinary names and call ids stay", () => {
+  const r = makeRedactor();
+  const fake = "lin_api_" + "Synthetic0Synthetic1Synthetic2Synthet3x4";
+  const out = r.json(JSON.stringify({ envNames: ["PATH", "LINEAR_API_KEY", "CODEX_HOME", fake, "STARSHIP_SESSION_KEY"], payload: { call_id: "call_72ad2ef64c3640eeb5090f72ccba5890" } }));
+  assert.equal(out.includes(fake), false, out);
+  for (const keep of ["PATH", "LINEAR_API_KEY", "CODEX_HOME", "STARSHIP_SESSION_KEY", "call_72ad2ef64c3640eeb5090f72ccba5890"]) assert.equal(out.includes(keep), true, `${keep} lost`);
+  // A known token prefix is removed wherever it appears in text.
+  assert.equal(r.text(`export ${fake}`).includes(fake), false);
+  assert.equal(r.text("ghp_" + "Z".repeat(36)).includes("ghp_ZZZZ"), false);
+});
+
+test("record.mjs: a credential-shaped environment variable name never reaches the raw record", async () => {
+  const { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, readdirSync, readFileSync } = await import("node:fs");
+  const { spawnSync } = await import("node:child_process");
+  const { tmpdir } = await import("node:os");
+  const { dirname, join } = await import("node:path");
+  const here = dirname(new URL(import.meta.url).pathname);
+  const base = mkdtempSync(join(tmpdir(), "rec-env-"));
+  mkdirSync(join(base, "hooks"));
+  copyFileSync(join(here, "codex-capture", "record.mjs"), join(base, "hooks", "record.mjs"));
+  writeFileSync(join(base, "probe.json"), JSON.stringify({ out: join(base, "out") }));
+  const fake = "lin_api_" + "Synthetic0Synthetic1Synthetic2Synthet3x4";
+  spawnSync(process.execPath, [join(base, "hooks", "record.mjs"), "t"], { input: '{"hook_event_name":"Stop"}', encoding: "utf8", env: { ...process.env, NODE_TEST_CONTEXT: "", [fake]: "1" } });
+  const recs = readdirSync(join(base, "out", "records")).filter((f) => f.endsWith(".json"));
+  const text = readFileSync(join(base, "out", "records", recs[0]), "utf8");
+  assert.equal(text.includes(fake), false);
+  assert.equal(JSON.parse(text).envNames.includes("PATH"), true);
+});
