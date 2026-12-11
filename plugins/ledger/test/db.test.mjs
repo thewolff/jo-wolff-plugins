@@ -4,7 +4,7 @@ import { existsSync, readdirSync, readFileSync, statSync, writeFileSync, chmodSy
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { open, migrate, transaction, storeVersion, foreignTables, StoreError, SCHEMA_VERSION, OWN_TABLES, MIGRATIONS } from "../lib/db.mjs";
+import { open, migrate, transaction, storeVersion, foreignTables, StoreError, SCHEMA_VERSION, OWN_TABLES, MIGRATIONS, missingSchema } from "../lib/db.mjs";
 import { sandbox } from "./helpers.mjs";
 
 const box = sandbox();
@@ -15,7 +15,7 @@ test("opening a path in a missing directory creates it; schema_version lives in 
   const r = open(p);
   assert.ok(existsSync(p));
   assert.equal(storeVersion(r.db), SCHEMA_VERSION);
-  assert.equal(SCHEMA_VERSION, 12);
+  assert.equal(SCHEMA_VERSION, 13);
   assert.equal(r.db.prepare("PRAGMA user_version").get().user_version, 0);
   assert.equal(r.shared, false);
   assert.deepEqual(r.notices, []);
@@ -190,5 +190,26 @@ test("migration 12 is idempotent on a store that already has cc_dismissals; the 
   assert.throws(() => ins("cli"), /CHECK constraint failed/);
   ins("prompt-hook");
   assert.throws(() => db.prepare("INSERT INTO cc_dismissals (id, finding_id, cwd, head_sha, lab, text, disposition, reason, by, via, at) VALUES ('dm-2','fd-1','/r','abc','codex','t','wrong','r','jo','prompt-hook','x')").run(), /UNIQUE constraint failed/);
+  db.close();
+});
+
+test("migration 13: a version-12 store gains cc_reviews.output on open, the migration is idempotent, and missingSchema names the column when it is gone", () => {
+  const b = sandbox();
+  const p = join(b.root, "m13.db");
+  const cols = (db) => db.prepare("PRAGMA table_info(cc_reviews)").all().map((c) => c.name);
+  let { db } = open(p);
+  assert.ok(cols(db).includes("output"));
+  db.exec("ALTER TABLE cc_reviews DROP COLUMN output");
+  assert.deepEqual(missingSchema(db), ["cc_reviews.output"]);
+  db.exec("UPDATE cc_meta SET value = '12' WHERE key = 'schema_version'");
+  db.close();
+  ({ db } = open(p));
+  assert.equal(storeVersion(db), 13);
+  assert.ok(cols(db).includes("output"));
+  const before = cols(db);
+  MIGRATIONS[12](db);
+  MIGRATIONS[12](db);
+  assert.deepEqual(cols(db), before);
+  assert.deepEqual(missingSchema(db), []);
   db.close();
 });
