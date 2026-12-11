@@ -7,7 +7,7 @@
 //       installs the probe into the throwaway home, runs one short session, prints its thread id
 //   CODEX_HOME=<throwaway home> REAL_CODEX_HOME=~/.codex node capture.mjs run --out <fixtures dir>
 //       runs the capture sessions and writes the redacted fixtures and coverage.md to <out>, which
-//       must be ../fixtures/codex-0.175.0 and must not exist or be empty (nothing is overwritten).
+//       must be ../fixtures/codex-0.175.0-run2 and must not exist or be empty (nothing is overwritten).
 //   CODEX_HOME=<throwaway home> node capture.mjs finalize [--log <file>]...
 //       the cleanup: overwrites every copy of the login's values inside the throwaway home (never
 //       outside it), runs `codex logout`, overwrites a leftover auth.json only when it really is
@@ -42,7 +42,7 @@ import { containsDigest, digestsOf, filesContaining, keepExecLines, makeRedactor
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 // The one place fixtures may be written: this folder's sibling, named for the Codex version.
-const FIXTURES = resolve(HERE, "..", "fixtures", "codex-0.175.0");
+const FIXTURES = resolve(HERE, "..", "fixtures", "codex-0.175.0-run2");
 const CODEX = process.env.CAPTURE_CODEX_BIN || "codex";
 const WANT_VERSION = "codex-cli 0.175.0";
 const SESSION_TIMEOUT_MS = 8 * 60_000;

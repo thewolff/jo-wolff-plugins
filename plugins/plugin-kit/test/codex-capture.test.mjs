@@ -235,7 +235,7 @@ test("capture run (gap 3): --out reached through a linked ancestor outside the w
     const bin = join(repo, "codex-stub");
     writeFileSync(bin, '#!/bin/sh\n[ "$1" = "--version" ] && echo "codex-cli 0.175.0" && exit 0\nexit 9\n'); chmodSync(bin, 0o755);
     const home = mkdtempSync(join(tmpdir(), "capout-home-"));
-    return spawnSync(process.execPath, [join(test, "codex-capture", "capture.mjs"), "run", "--out", join(test, "fixtures", "codex-0.175.0")],
+    return spawnSync(process.execPath, [join(test, "codex-capture", "capture.mjs"), "run", "--out", join(test, "fixtures", "codex-0.175.0-run2")],
       { encoding: "utf8", env: { ...process.env, NODE_TEST_CONTEXT: "", CODEX_HOME: home, REAL_CODEX_HOME: join(home, "no-real"), CAPTURE_CODEX_BIN: bin } });
   };
   const linked = make(true);
