@@ -145,7 +145,7 @@ unsettled. Instead the agent is told to send the word's output as one `jam_reply
 |---|---|---|
 | `brb` or `brb <note>` | the hold begins, pinned to this room | the confirmation line |
 | `brb` while away | nothing changes | `brb: still away since … N held …` |
-| `pending` while away | nothing changes | the digest so far |
+| `pending` while away | nothing changes; the agent also gets the away instruction and Band's rules, so it keeps holding | the digest so far (cut sooner than a typed `pending`'s, to fit beside them; the cut names the full digest's path) |
 | `back` while away | the hold ends as when typed; the list is pinned to the hold's room | the numbered list |
 | `3`, `done 3`, `brb clear` (list open) | as when typed | the item, the tick line, or the clear block |
 | `back` or `pending` while home | nothing | an ordinary reply |

@@ -25,6 +25,10 @@ All notable changes to brb are recorded here. The format follows
   `systemMessage`. While away a Band message also carries brb's Band rules (`BAND_AWAY_RULES`):
   hold asks in jam replies too, settle every message, `jam_no_reply` for a message that needs no
   answer.
+- A Band `pending` carries the away instruction and the Band rules after the digest, like any
+  other Band message while away, and writes nothing (it is not a new turn). Its digest is cut to
+  fit all of it within 10,000 characters (`BAND_CONTEXT_CAP`; `cappedReason` takes a cap), so it
+  can be cut sooner than a typed `pending`'s 8000; the cut line names the full digest's path.
 - A Band word ending in an `@word` (the band panel's tag) is refused with one line and never
   starts a hold. That covers every word form, a mention with no slash included: `brb @name`,
   `brb lunch @name`, `back @name` and `pending @name` are refused the same way, while

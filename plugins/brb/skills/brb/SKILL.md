@@ -67,7 +67,9 @@ working; this skill is what it needs from you.
    tells you to reply, verbatim, as one `jam_reply_to_message` on that message id. While away,
    the lines `While away, in Band:` after the away instruction apply as well: hold asks in jam
    replies too, settle every Band message (`jam_no_reply` for one from the person that needs no
-   answer), and start replies to the person with the still-away line.
+   answer), and start replies to the person with the still-away line. A Band `pending` carries
+   the digest first, then the away instruction and those lines: reply with the digest alone,
+   verbatim, and keep holding.
 
 The person reads the digest with `pending` (which does not clear it) or `back` (which lists it
 and opens the items one at a time).
