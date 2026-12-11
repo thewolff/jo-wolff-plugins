@@ -69,6 +69,27 @@
 // than 8000 characters is cut at a line and ends `… (N more lines; full digest: <path>)`
 // (lib/text.mjs cappedReason); the archive path is on the first line either way.
 //
+// In a Band room (0.7.0): when the prompt is a Band envelope (lib/band.mjs bandPrompt: the header at
+// byte 0, exactly one `<band-message>` element), the words above are read from the element's body,
+// with `@owner/agent` mentions removed, and only when all of these hold: `from-type="human"`, the
+// sender's `from-id` is in config.json `bandOwnerIds` (lib/state.mjs bandOwnerIds), no
+// question-box answer mark, a usable message id and room id, and the word does not end in an
+// @word (the band panel's tag: refused, never a hold). A word that acts is checked, under the
+// session lock that guards its work, against the room pins (lib/state.mjs pinConflict): the
+// active hold's and the open returned list's. A pin naming another room refuses it and nothing
+// is written. A Band `brb` pins its hold to the envelope's room. A refused or unauthorised word,
+// and every other Band message, takes the "anything else" path, with brb's Band rules appended
+// while away and one line saying why when the word was refused (also a systemMessage when no owner
+// is set or the envelope has no usable id or room; that last one is logged). No Band output
+// blocks: a blocked prompt starts no turn, so the room message would stay unsettled. Each honoured
+// word's text reaches the agent as context under lib/text.mjs bandReplyLine (reply with it in one
+// `jam_reply_to_message`). Prompts that are not Band envelopes never see a pin: the session's own
+// window, and the band panel's presses, act as in 0.6.1.
+//
+// Every hold start, typed or Band, first moves a digest.md that has no away.json (left by hand or
+// by pruning) to archive/<ts>.md under the same lock, and names the path: in the block reason
+// (typed) or the agent's context (Band), never in the room reply. A hold never adopts it.
+//
 // How it fails: stdin not JSON, a thrown error, or no answer in 4 s → the runner logs it to
 // ${XDG_STATE_HOME:-~/.local/state}/brb/errors.log and the prompt proceeds. An away.json that
 // does not parse reads as home. Reasons name the way out in backticks (`back`, `brb`). Every
@@ -82,8 +103,30 @@
 
 import { logError, runHook, invokedDirectly } from "../lib/hook-runner.mjs";
 import { clearReturned, endHold, showItem, tickItem } from "../lib/back.mjs";
-import { digestPath, freshAway, nextHold, readAway, readChecklist, readDigest, renderDigest, withAwayLock, writeAway } from "../lib/state.mjs";
-import { AWAY_NOTICE, NOT_AWAY_TEXT, NO_OPEN_TEXT, alreadyAwayText, awayInstruction, cappedReason, digestWord, holdCommand, stalePressText, surfaceWord } from "../lib/text.mjs";
+import { bandPrompt } from "../lib/band.mjs";
+import { archiveDigest, bandOwnerIds, digestPath, freshAway, nextHold, pinConflict, readAway, readChecklist, readDigest, renderDigest, withAwayLock, writeAway } from "../lib/state.mjs";
+import {
+  AWAY_NOTICE,
+  BAND_AWAY_RULES,
+  BAND_NOT_OWNER_TEXT,
+  NOT_AWAY_TEXT,
+  NO_OPEN_TEXT,
+  PENDING_BAND_TEXT,
+  alreadyAwayText,
+  awayInstruction,
+  bandBadEnvelopeText,
+  bandNoOwnerText,
+  bandOtherRoomText,
+  bandReplyLine,
+  bandStartedText,
+  bandTaggedText,
+  cappedReason,
+  digestWord,
+  holdCommand,
+  orphanArchivedText,
+  stalePressText,
+  surfaceWord,
+} from "../lib/text.mjs";
 
 const block = (reason) => ({ decision: "block", reason, hookSpecificOutput: { hookEventName: "UserPromptSubmit", suppressOriginalPrompt: true } });
 const context = (text) => ({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: text } });
@@ -124,13 +167,77 @@ function pressUnderLock(sessionId, pick, input, env) {
 }
 
 /**
+ * A Band envelope → `{ text, note, shout }`: `text` the words to dispatch as if typed (an owner's
+ * word, authorised), else null (no word); `note` one context line saying why a word was refused;
+ * `shout` true when that line also goes to Jo as a systemMessage (no owner set, or no usable id).
+ */
+function classifyBand(band, env) {
+  const w = band.words;
+  const pick = w === null ? null : digestWord(w);
+  // A tagged word is a terminal non-command: never handed to surfaceWord, which would read
+  // `brb clear @x` as `brb` with the note `clear @x` and start a hold.
+  if (pick?.token) return { text: null, note: bandTaggedText(w), shout: false };
+  const word = w === null ? null : surfaceWord(w);
+  if (!pick && !word) return { text: null, note: null, shout: false };
+  const loud = Boolean(word || pick.prefixed); // a bare `3` or `done 3` from someone else is just a message
+  const owners = bandOwnerIds(env);
+  if (!owners.length) return { text: null, note: loud ? bandNoOwnerText(band.fromId) : null, shout: loud };
+  if (!band.fromId || !owners.includes(band.fromId)) return { text: null, note: loud ? BAND_NOT_OWNER_TEXT : null, shout: false };
+  if (!band.id || !band.room) {
+    const what = band.id ? "room id" : "message id";
+    logError("brb", "UserPromptSubmit", `Band envelope with no usable ${band.id ? "room" : "id"}; word not acted on`, env);
+    return { text: null, note: bandBadEnvelopeText(what), shout: true };
+  }
+  return { text: w, note: null, shout: false };
+}
+
+/**
+ * A Band prompt not acted on as a word (unauthorised, refused, or not a word): while away the away
+ * instruction, brb's Band rules and `note` (and the new-turn reset: the caller holds the session
+ * lock); at home `note` alone, or nothing. `shout` sends `note` to Jo as a systemMessage too.
+ */
+function bandAside(sessionId, away, note, shout, env, at) {
+  const loud = note && shout ? { systemMessage: note } : {};
+  if (away) {
+    newTurn(sessionId, away, env);
+    return { ...loud, ...context([awayInstruction(away, holdCommand(sessionId), at), BAND_AWAY_RULES, ...(note ? [note] : [])].join("\n\n")) };
+  }
+  return note ? { ...loud, ...context(note) } : null;
+}
+
+/** An honoured Band word's output with bandReplyLine over its context; anything else as is. */
+function replied(b, out) {
+  const ctx = out?.hookSpecificOutput?.additionalContext;
+  if (!b || typeof ctx !== "string") return out;
+  return { ...out, hookSpecificOutput: { ...out.hookSpecificOutput, additionalContext: `${bandReplyLine(b.id)}\n\n${ctx}` } };
+}
+
+/**
  * @param {object} input  the UserPromptSubmit payload; session_id and prompt are read
  * @returns {object|null}
  */
 export function handle(input, { env = process.env, now = () => new Date().toISOString() } = {}) {
   const sessionId = typeof input?.session_id === "string" ? input.session_id : "";
+  // OMP's adapter is not handed Band envelopes; under it every prompt is ordinary.
+  const band = env.BRB_HARNESS === "omp" ? null : bandPrompt(input?.prompt);
+  if (!band) return answer(sessionId, input?.prompt, null, input, env, now);
+  const { text, note, shout } = classifyBand(band, env);
+  const out = answer(sessionId, text, { id: band.id, room: band.room, note, shout }, input, env, now);
+  // No Band output blocks: a blocked prompt starts no turn and the room message stays unsettled.
+  if (out?.decision === "block") {
+    const { decision, reason, hookSpecificOutput, ...rest } = out;
+    return { ...rest, ...context(`${bandReplyLine(band.id ?? "(no usable id)")}\n\n${reason}`) };
+  }
+  return out;
+}
+
+/**
+ * The prompt's answer. `text`: what the word parsers read (the prompt; for a Band prompt the
+ * owner's words, or null). `b`: null for an ordinary prompt, else `{ id, room, note, shout }`.
+ */
+function answer(sessionId, text, b, input, env, now) {
   // OMP's adapter reads `brb item N` and `brb clear` as `brb` with a note, so OMP keeps 0.5.0's words.
-  const pick = env.BRB_HARNESS === "omp" ? null : digestWord(input?.prompt);
+  const pick = env.BRB_HARNESS === "omp" || (b && text === null) ? null : digestWord(text);
   // A band press carries the `at` and hold number of the list it was made for. It runs only while
   // that list is the open one, no hold is on and no hold has begun since; otherwise it is dropped
   // here, before any away handling, so a press that raced a `brb` never reaches the agent as an
@@ -159,25 +266,57 @@ export function handle(input, { env = process.env, now = () => new Date().toISOS
   // prompt at home leaves no state behind.
   if (pick) {
     const listed = Boolean(readChecklist(sessionId, env));
-    const out = listed ? withAwayLock(sessionId, env, () => (readAway(sessionId, env) ? undefined : workReturned(sessionId, pick, env, { locked: true }))) : readAway(sessionId, env) ? undefined : workReturned(sessionId, pick, env);
-    if (out !== undefined) return out;
+    // A Band word checks the list's room pin in the same lock as its work (a list implies the lock).
+    const work = () => {
+      if (readAway(sessionId, env)) return undefined;
+      const conflict = b ? pinConflict(null, readChecklist(sessionId, env), b.room) : null;
+      if (conflict) return { refused: bandAside(sessionId, null, bandOtherRoomText(text, conflict), false, env, now()) };
+      return workReturned(sessionId, pick, env, { locked: true });
+    };
+    const out = listed ? withAwayLock(sessionId, env, work) : readAway(sessionId, env) ? undefined : workReturned(sessionId, pick, env);
+    if (out?.refused !== undefined) return out.refused;
+    if (out !== undefined) return replied(b, out);
   }
-  const word = surfaceWord(input?.prompt);
+  const word = text === null ? null : surfaceWord(text);
   if (word?.word === "pending") {
     if (!readAway(sessionId, env)) return null;
-    const { away, body } = withAwayLock(sessionId, env, () => ({ away: readAway(sessionId, env), body: readDigest(sessionId, env) }));
+    const got = withAwayLock(sessionId, env, () => {
+      const away = readAway(sessionId, env);
+      const conflict = b && away ? pinConflict(away, readChecklist(sessionId, env), b.room) : null;
+      if (conflict) return { refused: bandAside(sessionId, away, bandOtherRoomText(text, conflict), false, env, now()) };
+      return { away, body: readDigest(sessionId, env) };
+    });
+    if (got.refused !== undefined) return got.refused;
+    const { away, body } = got;
     if (!away) return null;
     const [header, ...rest] = renderDigest(away, body, env).split("\n");
-    return block(cappedReason(header, rest.join("\n").replace(/^\n+/, ""), digestPath(sessionId, env)));
+    const digest = cappedReason(header, rest.join("\n").replace(/^\n+/, ""), digestPath(sessionId, env));
+    return b ? context(`${bandReplyLine(b.id)}\n\n${PENDING_BAND_TEXT}\n\n${digest}`) : block(digest);
   }
-  if (!readAway(sessionId, env) && word?.word !== "brb") return word?.word === "back" ? context(NOT_AWAY_TEXT) : null;
-  if (word?.word === "back") {
+  if (!readAway(sessionId, env) && word?.word !== "brb") {
+    if (word?.word === "back") return context(NOT_AWAY_TEXT);
+    return b ? bandAside(sessionId, null, b.note, b.shout, env, now()) : null;
+  }
+  if (word?.word === "back" && !b) {
     const ended = endHold(sessionId, env, now());
     return ended ? { systemMessage: ended.text, ...context(ended.agentText) } : context(NOT_AWAY_TEXT);
+  }
+  if (word?.word === "back") {
+    // A Band `back`: the room check and the release in one lock, so no word lands between them.
+    const got = withAwayLock(sessionId, env, () => {
+      const away = readAway(sessionId, env);
+      if (!away) return { ended: null };
+      const conflict = pinConflict(away, readChecklist(sessionId, env), b.room);
+      if (conflict) return { refused: bandAside(sessionId, away, bandOtherRoomText(text, conflict), false, env, now()) };
+      return { ended: endHold(sessionId, env, now(), { locked: true }) };
+    });
+    if (got.refused !== undefined) return got.refused;
+    return got.ended ? { systemMessage: got.ended.text, ...context(`${bandReplyLine(b.id)}\n\n${got.ended.agentText}`) } : context(NOT_AWAY_TEXT);
   }
   return withAwayLock(sessionId, env, () => {
     const away = readAway(sessionId, env);
     if (!word) {
+      if (b) return bandAside(sessionId, away, b.note, b.shout, env, now());
       if (!away) return null;
       newTurn(sessionId, away, env);
       return context(awayInstruction(away, holdCommand(sessionId), now()));
@@ -186,10 +325,23 @@ export function handle(input, { env = process.env, now = () => new Date().toISOS
     if (away) {
       newTurn(sessionId, away, env);
       const at = now();
-      return { systemMessage: alreadyAwayText(away, at), ...context(`${alreadyAwayText(away, at)}\n\n${awayInstruction(away, holdCommand(sessionId), at)}`) };
+      const line = alreadyAwayText(away, at);
+      const ctx = `${line}\n\n${awayInstruction(away, holdCommand(sessionId), at)}`;
+      return { systemMessage: line, ...context(b ? `${bandReplyLine(b.id)}\n\n${ctx}\n\n${BAND_AWAY_RULES}` : ctx) };
     }
-    writeAway(sessionId, freshAway({ since: now(), note: word.note, hold: nextHold(sessionId, env) }), env);
-    return block(word.note ? `${AWAY_NOTICE} (note: ${word.note})` : AWAY_NOTICE);
+    const at = now();
+    if (b) {
+      const conflict = pinConflict(null, readChecklist(sessionId, env), b.room);
+      if (conflict) return bandAside(sessionId, null, bandOtherRoomText(text, conflict), false, env, at);
+    }
+    // A digest.md with no hold (left by hand or by pruning) is archived, never adopted by this hold.
+    const orphan = archiveDigest(sessionId, env, at);
+    const fresh = freshAway({ since: at, note: word.note, hold: nextHold(sessionId, env), room: b?.room ?? null });
+    writeAway(sessionId, fresh, env);
+    const notice = word.note ? `${AWAY_NOTICE} (note: ${word.note})` : AWAY_NOTICE;
+    if (!b) return block(orphan ? `${notice}\n${orphanArchivedText(orphan)}` : notice);
+    const parts = [bandStartedText(b.id, notice), awayInstruction(fresh, holdCommand(sessionId), at), BAND_AWAY_RULES, ...(orphan ? [orphanArchivedText(orphan)] : [])];
+    return { systemMessage: notice, ...context(parts.join("\n\n")) };
   });
 }
 
