@@ -26,7 +26,9 @@ All notable changes to brb are recorded here. The format follows
   hold asks in jam replies too, settle every message, `jam_no_reply` for a message that needs no
   answer.
 - A Band word ending in an `@word` (the band panel's tag) is refused with one line and never
-  starts a hold. An envelope with no usable message id or room id refuses the owner's word with a
+  starts a hold. That covers every word form, a mention with no slash included: `brb @name`,
+  `brb lunch @name`, `back @name` and `pending @name` are refused the same way, while
+  `brb @owner/agent` is a mention, removed, and starts a hold. An envelope with no usable message id or room id refuses the owner's word with a
   diagnostic, a `systemMessage` and one `errors.log` line.
 - Messages from agents, unlisted senders and question-box answers act on nothing; while away they
   take the ordinary path and the hold stays.

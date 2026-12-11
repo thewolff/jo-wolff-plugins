@@ -135,7 +135,9 @@ posts with your `from-id`. Revoke that grant first if that matters to you (ledge
 A word is honoured only when every one of these holds: the prompt starts with Band's header;
 it has exactly one message element; `from-type` is exactly `human`; the `from-id` is listed;
 the body is not a question-box answer; the element carries a usable message id and room id;
-and the word does not end in an `@word` (the band panel's tag, never a hold from Band). No Band
+and the word does not end in an `@word` (the band panel's tag, never a hold from Band; that
+includes a mention with no slash, so `brb lunch @name` is refused while `brb @owner/agent`
+starts a hold). No Band
 word blocks the prompt: a blocked prompt starts no turn and the room message would stay
 unsettled. Instead the agent is told to send the word's output as one `jam_reply_to_message`.
 
