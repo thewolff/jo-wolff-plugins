@@ -7,13 +7,20 @@ import { lstatSync, readdirSync, readFileSync, realpathSync, writeFileSync } fro
 import { join } from "node:path";
 
 /** Keys whose values are never kept, at any depth: credentials, account identity, opaque blobs. */
-export const SENSITIVE_KEY = /(token|secret|password|passwd|authorization|cookie|credential|api[_-]?key|account[_-]?id|accountid|email|encrypted_content|signature)/i;
+// rate_limits (credit balance, entitlement, usage, reset times), plan_type and user ids describe
+// the account, not Codex: Jo's first capture leaked all three.
+export const SENSITIVE_KEY = /(token|secret|password|passwd|authorization|cookie|credential|api[_-]?key|account[_-]?id|accountid|user[_-]?id|userid|email|encrypted_content|signature|rate_limits|plan_type|credits|balance|entitlement)/i;
 
 const OPAQUE = [
   [/eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, "<redacted-jwt>"],
   [/\bsk-[A-Za-z0-9_-]{16,}/g, "<redacted-key>"],
   [/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, "$1 <redacted>"],
   [/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, (m) => (m.endsWith("@example.com") ? m : "user@example.com")],
+  // ChatGPT user ids, encrypted message blobs, and any home path, including one Codex's
+  // truncation marker cut short (/Users/so…), which the exact-path replacement cannot match.
+  [/\buser-[A-Za-z0-9]{12,}/g, "user-<redacted>"],
+  [/gAAAA[A-Za-z0-9_=-]{20,}/g, "<redacted-encrypted>"],
+  [/\/Users\/(?!example\b)[A-Za-z0-9._-]+/g, "/Users/example"],
 ];
 
 /**

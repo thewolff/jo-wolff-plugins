@@ -102,8 +102,10 @@ test("outputs: a completed session separates applied, not applied and Codex-fail
     rec("outputs", "PreToolUse", { tag: "m=*", responded: { id: "pre-deny" }, payload: { tool_name: "Bash", tool_input: { command: "echo probe-deny-me" } } }),
   ];
   const items = analyze({ records, sessions });
-  assert.match(byId(items, "output.UserPromptSubmit.additionalContext").result, /^applied: yes/);
-  assert.match(byId(items, "output.SessionStart.additionalContext").result, /^applied: no/);
+  // additionalContext is judged from the rollout (item 2); with no transcript copy it is unknown,
+  // whatever the model's reply says.
+  assert.match(byId(items, "output.UserPromptSubmit.additionalContext").result, /^unknown \(no transcript copy/);
+  assert.match(byId(items, "output.SessionStart.additionalContext").result, /^unknown \(no transcript copy/);
   assert.match(byId(items, "output.PreToolUse.deny").result, /^failed/);
 });
 
@@ -241,4 +243,54 @@ test("capture run (gap 3): --out reached through a linked ancestor outside the w
   assert.match(linked.stderr, /refusing to write anywhere else/);
   const plain = make(false);
   assert.notEqual(plain.status, 2, plain.stderr);
+});
+
+test("probe hooks (second capture, item 1): every generated handler command, run by zsh, records; glob characters in a tag are quoted", async () => {
+  const { chmodSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } = await import("node:fs");
+  const { spawnSync } = await import("node:child_process");
+  const { tmpdir } = await import("node:os");
+  const { dirname, join } = await import("node:path");
+  const here = dirname(new URL(import.meta.url).pathname);
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "probe-hooks-")));
+  const home = join(base, "home");
+  spawnSync("mkdir", [home]);
+  const bin = join(base, "codex-stub");
+  writeFileSync(bin, '#!/bin/sh\n[ "$1" = "--version" ] && echo "codex-cli 0.175.0" && exit 0\n[ "$1" = "exec" ] && exit 9\nexit 0\n');
+  chmodSync(bin, 0o755);
+  // smoke runs the real setup (plugin, hooks file), then fails at the stubbed session: setup is what is under test.
+  spawnSync(process.execPath, [join(here, "codex-capture", "capture.mjs"), "smoke"], { encoding: "utf8", env: { ...process.env, NODE_TEST_CONTEXT: "", CODEX_HOME: home, REAL_CODEX_HOME: join(base, "no-real"), CAPTURE_CODEX_BIN: bin } });
+  const plugin = join(home, "capture-work", "market", "probe");
+  const hooks = JSON.parse(readFileSync(join(plugin, "hooks", "probe.codex.json"), "utf8")).hooks;
+  const glob = hooks.PreToolUse.map((g) => g.hooks[0].command).filter((c) => /m=\*|m=mcp__\.\*/.test(c));
+  assert.equal(glob.length, 2, "the m=* and m=mcp__.* handlers exist");
+  for (const command of glob) {
+    const r = spawnSync("zsh", ["-c", command], { input: '{"hook_event_name":"PreToolUse","tool_name":"mcp__probe__probe_echo"}', encoding: "utf8", env: { ...process.env, NODE_TEST_CONTEXT: "", CLAUDE_PLUGIN_ROOT: plugin } });
+    assert.equal(r.status, 0, `${command}: ${r.stderr}`);
+  }
+  const tags = readdirSync(join(home, "capture-work", "raw", "records")).filter((f) => f.endsWith(".json")).map((f) => JSON.parse(readFileSync(join(home, "capture-work", "raw", "records", f), "utf8")).tag).sort();
+  assert.deepEqual(tags, ["m=*", "m=mcp__.*"]);
+});
+
+test("outputs (second capture, item 2): additionalContext is judged from the rollout, not from the model's reply", () => {
+  const sessions = [{ name: "outputs", code: 0, last: "probe-outputs-done", hookLines: ["hook: SessionStart Completed", "hook: UserPromptSubmit Completed", "hook: PostToolUse Completed"] }];
+  const dev = (t) => JSON.stringify({ type: "response_item", payload: { type: "message", role: "developer", content: [{ type: "input_text", text: t }] } });
+  const other = (t) => JSON.stringify({ type: "event_msg", payload: { type: "hook_completed", output: t } });
+  const stop = rec("outputs", "Stop", { file: "outputs-stop" });
+  const records = [rec("outputs", "SessionStart", { responded: { id: "ss-ctx" } }), rec("outputs", "UserPromptSubmit", { responded: { id: "ups-ctx" } }), rec("outputs", "PostToolUse", { responded: { id: "post-ctx" } }), stop];
+  const transcript = [dev("PROBE-SS-4471"), other("PROBE-UPS-5183")].join("\n");
+  const items = analyze({ records, sessions, transcriptOf: (r) => (r === stop ? transcript : null), fixture: (f) => (f === "outputs-stop" ? "records/outputs/018-Stop.json" : f) });
+  assert.match(byId(items, "output.SessionStart.additionalContext").result, /^applied: yes \(developer message, line 1 of records\/outputs\/018-Stop\.transcript\.jsonl: /);
+  assert.match(byId(items, "output.UserPromptSubmit.additionalContext").result, /^unknown/);
+  assert.match(byId(items, "output.PostToolUse.additionalContext").result, /^applied: no/);
+});
+
+test("redact (second capture): every kind of account data the first run leaked is removed at capture time", () => {
+  const r = makeRedactor();
+  const line = JSON.stringify({ type: "event_msg", payload: { type: "token_count", info: { total_token_usage: 5 }, rate_limits: { primary: { used_percent: 12.5, window_minutes: 300, resets_at: 1796950000 }, credits: { has_credits: true, unlimited: false, balance: "42" }, plan_type: "example-plan" } } })
+    + "\n" + JSON.stringify({ type: "session_meta", payload: { account_scoped: true, creator_user_id: "user-Qm7tWz2KcR9dLx4NbV8sHp3J", creator_account_id: "acct-1", plan_type: "example-plan" } })
+    + "\n" + JSON.stringify({ type: "response_item", payload: { type: "function_call", name: "spawn_agent", arguments: '{"message":"gAAAAABsyntheticExampleBlobOnly0000000000xx"}' } })
+    + "\n" + JSON.stringify({ type: "response_item", payload: { output: "operation not permitted: /Users/so…4731 tokens truncated" } });
+  const out = r.json(line);
+  for (const leak of ["used_percent", "window_minutes", "resets_at", "has_credits", "\"42\"", "example-plan", "user-Qm7tWz2KcR9dLx4NbV8sHp3J", "acct-1", "gAAAAAB", "/Users/so"]) assert.equal(out.includes(leak), false, `${leak} survived: ${out}`);
+  assert.equal(out.includes("total_token_usage"), true, "Codex's own token counts are kept");
 });

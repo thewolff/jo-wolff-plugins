@@ -220,11 +220,36 @@ export function analyze({ records: rs, sessions, mcpCalls = [], transcriptOf = (
     const result = statuses.includes("Failed") ? `failed (Codex hook status: ${statuses.join(", ")})` : effect === null ? `hook status: ${statuses.join(", ") || "none printed"}` : `applied: ${effect() ? "yes" : "no"} (hook status: ${statuses.join(", ") || "none printed"})`;
     items.push({ id, what: `output ${responseId}`, status: "observed", result, evidence: fired.map(ev) });
   };
-  out("output.SessionStart.additionalContext", "outputs", "ss-ctx", "SessionStart", () => lastOf("outputs").includes("PROBE-SS-4471"));
-  out("output.UserPromptSubmit.additionalContext", "outputs", "ups-ctx", "UserPromptSubmit", () => lastOf("outputs").includes("PROBE-UPS-5183"));
+  // additionalContext reaches the model as a message item in the session's own rollout; whether the
+  // model repeats the token proves nothing either way. Read from the session's last transcript copy.
+  const ctxIn = (session, token) => {
+    const copy = all((r) => r.session === session && transcriptOf(r) !== null).at(-1);
+    if (!copy) return { state: "unknown", why: "no transcript copy for this session" };
+    const where = `${fixture(copy.file).replace(/\.json$/, ".transcript.jsonl")}`;
+    let elsewhere = 0;
+    const lines = String(transcriptOf(copy)).split("\n");
+    for (let i = 0; i < lines.length; i++) {
+      if (!lines[i].includes(token)) continue;
+      let o; try { o = JSON.parse(lines[i]); } catch { elsewhere = i + 1; continue; }
+      const p = o.payload ?? o;
+      if (p.type === "message" && ["developer", "system", "user"].includes(p.role)) return { state: "yes", why: `${p.role} message, line ${i + 1} of ${where}: ${lines[i].slice(0, 160)}` };
+      elsewhere = i + 1;
+    }
+    return elsewhere ? { state: "unknown", why: `the token appears only outside a message item, line ${elsewhere} of ${where}` } : { state: "no", why: `the token is nowhere in ${where}` };
+  };
+  const ctxCase = (id, session, responseId, event, token) => {
+    const fired = rs.filter((r) => r.responded?.id === responseId);
+    const statuses = statusOf([session], event);
+    if (!fired.length) return items.push({ id, what: `output ${responseId}`, status: "missing", result: "the hook never returned this response", evidence: [] });
+    const c = ctxIn(session, token);
+    const result = c.state === "yes" ? `applied: yes (${c.why})` : c.state === "no" ? `applied: no (${c.why})` : `unknown (${c.why})`;
+    items.push({ id, what: `output ${responseId}`, status: "observed", result: `${result}; hook status: ${statuses.join(", ") || "none printed"}`, evidence: fired.map(ev) });
+  };
+  ctxCase("output.SessionStart.additionalContext", "outputs", "ss-ctx", "SessionStart", "PROBE-SS-4471");
+  ctxCase("output.UserPromptSubmit.additionalContext", "outputs", "ups-ctx", "UserPromptSubmit", "PROBE-UPS-5183");
   out("output.PreToolUse.deny", "outputs", "pre-deny", "PreToolUse", () => !postFor("outputs", "probe-deny-me"));
   out("output.PreToolUse.unknown-field-deny", "outputs", "pre-unknown-field", "PreToolUse", () => !postFor("outputs", "probe-unknown-field"));
-  out("output.PostToolUse.additionalContext", "outputs", "post-ctx", "PostToolUse", () => lastOf("outputs").includes("PROBE-POST-6620"));
+  ctxCase("output.PostToolUse.additionalContext", "outputs", "post-ctx", "PostToolUse", "PROBE-POST-6620");
   out("output.Stop.block-continues", "stop-block", "stop-block", "Stop", () => continued && lastOf("stop-block").includes("PROBE-STOP-CONTINUED"));
   out("output.Stop.additionalContext-with-block", "stop-block", "stop-block", "Stop", () => lastOf("stop-block").includes("PROBE-STOP-CTX"));
   out("output.Stop.exit2-continues", "stop-exit2", "stop-exit2", "Stop", () => all((r) => r.session === "stop-exit2" && r.event === "Stop").length >= 2 && lastOf("stop-exit2").includes("PROBE-STOP-EXIT2"));

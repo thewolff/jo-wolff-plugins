@@ -89,7 +89,9 @@ const env = { ...process.env, CODEX_HOME: home };
 const EVENTS = ["PreModelRequest", "PostModelRequest", "PreToolUse", "PermissionRequest", "PostToolUse", "PreCompact", "PostCompact", "SessionStart", "SessionEnd", "UserPromptSubmit", "SubagentStart", "SubagentStop", "Stop", "Interrupt"];
 const TOOL_EVENTS = new Set(["PreToolUse", "PostToolUse", "PermissionRequest"]);
 const MATCHERS = ["Bash", "Edit", "Write", "Agent", "apply_patch", "spawn_agent", "mcp__.*", "*"];
-const rec = (tag, rootForm = "${CLAUDE_PLUGIN_ROOT}") => ({ type: "command", command: `node "${rootForm}/hooks/record.mjs" ${tag}`, timeout: 20 });
+// The tag is single-quoted: a hook command runs in a shell, and zsh stops on an unmatched glob
+// (`m=*`, `m=mcp__.*`), so an unquoted tag killed those handlers before they could record.
+const rec = (tag, rootForm = "${CLAUDE_PLUGIN_ROOT}") => ({ type: "command", command: `node "${rootForm}/hooks/record.mjs" '${tag}'`, timeout: 20 });
 
 function run(cmd, args, opts = {}) {
   const r = spawnSync(cmd, args, { env, encoding: "utf8", ...opts });
