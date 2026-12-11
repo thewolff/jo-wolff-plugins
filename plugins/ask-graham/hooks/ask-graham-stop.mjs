@@ -35,7 +35,10 @@
 // transcript, which stop-check=off skips reading, so with the check off that stop writes nothing.
 // A write that fails is a fault like the others below and does not change what the check decides.
 //
-// FAIL OPEN, NOT SILENT. Every path exits 0 and a fault never blocks. A fault (empty or non-JSON
+// CODEX. The turn comes from ask-graham's Codex tool log (codexEntries), and a block is exit 2
+// with the reason on stderr; everything else is as below.
+//
+// FAIL OPEN, NOT SILENT. Every path exits 0 (2 for a block on Codex) and a fault never blocks. A fault (empty or non-JSON
 // stdin, a payload without a usable session_id or transcript_path, a missing or unreadable
 // transcript, an unreadable or unwritable record, a config file that names no valid stop-check
 // value, a throw) lets the stop through, appends one line to errors.log, and prints one
@@ -53,6 +56,7 @@ import { FINDINGS_VERSION, parseFindings } from "../skills/ask-graham/scripts/fi
 import { resolveSetting } from "../skills/ask-graham/scripts/intensity.mjs";
 import { readSources } from "../skills/ask-graham/scripts/sources.mjs";
 import { errText, faults, stateDir } from "./fault.mjs";
+import { codexAnswer, harnessOf, promptHistory, shellCommand, toolHistory } from "../lib/harness.mjs";
 
 const HOOK_FILE = "ask-graham-stop.mjs";
 
@@ -104,6 +108,29 @@ export function writeFindings(reply, { sessionId, cwd, env = process.env, home =
 }
 
 /**
+ * Codex: the turn `turnId` as transcript entries checkStop reads, built from ask-graham's Codex
+ * tool log (lib/harness.mjs; hooks/codex-tool-log.mjs records it). The turn's recorded prompt is
+ * the opener, with the turn id as its id, so the once-per-turn record works as on Claude Code;
+ * each call of that turn follows as an assistant tool_use. A shell call also yields a Read of every
+ * `.md` path its command names, since Codex reads a skill's SKILL.md with a shell command. Null when
+ * there is no log. Codex's own transcript has no turn checkStop can find (codex.test.mjs).
+ */
+export function codexEntries(sessionId, turnId, env = process.env) {
+  const calls = toolHistory("ask-graham", sessionId, { env, turnId });
+  const prompts = promptHistory("ask-graham", sessionId, { env });
+  if (calls === null && prompts === null) return null;
+  const prompt = (prompts ?? []).find((p) => p.turn_id === turnId)?.prompt ?? "";
+  const entries = [{ type: "user", uuid: turnId, parentUuid: null, message: { role: "user", content: prompt } }];
+  const add = (block) => entries.push({ type: "assistant", uuid: `${turnId}:${entries.length}`, parentUuid: entries.at(-1).uuid, message: { role: "assistant", content: [block] } });
+  for (const c of calls ?? []) {
+    add({ type: "tool_use", name: c.tool_name, input: c.tool_input && typeof c.tool_input === "object" ? c.tool_input : { value: c.tool_input } });
+    const command = shellCommand(c);
+    for (const path of command ? command.match(/[^\s"'`]+\.md\b/g) ?? [] : []) add({ type: "tool_use", name: "Read", input: { file_path: path } });
+  }
+  return entries;
+}
+
+/**
  * The hook's output for one payload: the JSON to print, or null for none. Each fault that skips or
  * weakens the check is passed to `opts.fault(reason)`. Throws are the caller's to catch.
  */
@@ -131,14 +158,23 @@ export function handle(input, opts = {}) {
   if (setting.invalid) fault(`config ${setting.path} names no valid stop-check (on or off), so it counts as on`);
   if (setting.value === "off") return null;
 
-  let raw;
-  try {
-    raw = readFileSync(transcript, "utf8");
-  } catch (e) {
-    fault(`transcript ${transcript} could not be read (${e.code ?? errText(e)}), so the Stop check did not run`);
-    return null;
+  let entries;
+  if (harnessOf(env) === "codex") {
+    entries = typeof input.turn_id === "string" ? codexEntries(sessionId, input.turn_id, env) : null;
+    if (entries === null) {
+      fault(`no Codex tool log for this session or no turn_id in the payload, so the Stop check did not run`);
+      return null;
+    }
+  } else {
+    let raw;
+    try {
+      raw = readFileSync(transcript, "utf8");
+    } catch (e) {
+      fault(`transcript ${transcript} could not be read (${e.code ?? errText(e)}), so the Stop check did not run`);
+      return null;
+    }
+    entries = parseJsonl(raw);
   }
-  const entries = parseJsonl(raw);
   if (!reply) recordFindings(lastAssistantText(currentTurn(entries)));
 
   const blockRecord = join(blockedDir(env, home), sessionId);
@@ -201,6 +237,13 @@ function main() {
   try { raw = readFileSync(0, "utf8"); } catch { raw = ""; }
   let out = null;
   try { out = run(raw); } catch { out = null; } // run never throws; belt and braces for exit 0
+  // Codex continues a turn only on exit 2 with the reason on stderr (lib/harness.mjs codexAnswer).
+  if (harnessOf(process.env) === "codex") {
+    const a = codexAnswer("Stop", out);
+    if (a.stdout) process.stdout.write(a.stdout);
+    if (a.stderr) process.stderr.write(a.stderr);
+    process.exit(a.code);
+  }
   if (out) process.stdout.write(JSON.stringify(out));
   process.exit(0);
 }
