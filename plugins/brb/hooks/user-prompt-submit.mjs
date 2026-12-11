@@ -205,6 +205,14 @@ function bandAside(sessionId, away, note, shout, env, at) {
   return note ? { ...loud, ...context(note) } : null;
 }
 
+/**
+ * A Band word refused because a pin names another room: `note` alone at home; while away the away
+ * instruction, brb's Band rules and `note`. It changes nothing: no new-turn reset, no write.
+ */
+function roomRefusal(sessionId, away, note, at) {
+  return context(away ? [awayInstruction(away, holdCommand(sessionId), at), BAND_AWAY_RULES, note].join("\n\n") : note);
+}
+
 /** An honoured Band word's output with bandReplyLine over its context; anything else as is. */
 function replied(b, out) {
   const ctx = out?.hookSpecificOutput?.additionalContext;
@@ -216,13 +224,13 @@ function replied(b, out) {
  * @param {object} input  the UserPromptSubmit payload; session_id and prompt are read
  * @returns {object|null}
  */
-export function handle(input, { env = process.env, now = () => new Date().toISOString() } = {}) {
+export function handle(input, { env = process.env, now = () => new Date().toISOString(), afterSnapshot = null } = {}) {
   const sessionId = typeof input?.session_id === "string" ? input.session_id : "";
   // OMP's adapter is not handed Band envelopes; under it every prompt is ordinary.
   const band = env.BRB_HARNESS === "omp" ? null : bandPrompt(input?.prompt);
-  if (!band) return answer(sessionId, input?.prompt, null, input, env, now);
+  if (!band) return answer(sessionId, input?.prompt, null, input, env, now, afterSnapshot);
   const { text, note, shout } = classifyBand(band, env);
-  const out = answer(sessionId, text, { id: band.id, room: band.room, note, shout }, input, env, now);
+  const out = answer(sessionId, text, { id: band.id, room: band.room, note, shout }, input, env, now, afterSnapshot);
   // No Band output blocks: a blocked prompt starts no turn and the room message stays unsettled.
   if (out?.decision === "block") {
     const { decision, reason, hookSpecificOutput, ...rest } = out;
@@ -234,8 +242,9 @@ export function handle(input, { env = process.env, now = () => new Date().toISOS
 /**
  * The prompt's answer. `text`: what the word parsers read (the prompt; for a Band prompt the
  * owner's words, or null). `b`: null for an ordinary prompt, else `{ id, room, note, shout }`.
+ * `afterSnapshot`: a test seam, called after the item-word path's unlocked checklist read.
  */
-function answer(sessionId, text, b, input, env, now) {
+function answer(sessionId, text, b, input, env, now, afterSnapshot) {
   // OMP's adapter reads `brb item N` and `brb clear` as `brb` with a note, so OMP keeps 0.5.0's words.
   const pick = env.BRB_HARNESS === "omp" || (b && text === null) ? null : digestWord(text);
   // A band press carries the `at` and hold number of the list it was made for. It runs only while
@@ -266,14 +275,17 @@ function answer(sessionId, text, b, input, env, now) {
   // prompt at home leaves no state behind.
   if (pick) {
     const listed = Boolean(readChecklist(sessionId, env));
-    // A Band word checks the list's room pin in the same lock as its work (a list implies the lock).
+    afterSnapshot?.();
+    // The home check, the pin check and the work share one lock. A Band word always takes it, whatever
+    // the snapshot above said: a `back` landing after the snapshot could open a list pinned elsewhere.
+    // A typed word with no list skips it, so a prompt at home leaves no session directory behind.
     const work = () => {
       if (readAway(sessionId, env)) return undefined;
       const conflict = b ? pinConflict(null, readChecklist(sessionId, env), b.room) : null;
-      if (conflict) return { refused: bandAside(sessionId, null, bandOtherRoomText(text, conflict), false, env, now()) };
+      if (conflict) return { refused: roomRefusal(sessionId, null, bandOtherRoomText(text, conflict), now()) };
       return workReturned(sessionId, pick, env, { locked: true });
     };
-    const out = listed ? withAwayLock(sessionId, env, work) : readAway(sessionId, env) ? undefined : workReturned(sessionId, pick, env);
+    const out = listed || b ? withAwayLock(sessionId, env, work) : readAway(sessionId, env) ? undefined : workReturned(sessionId, pick, env);
     if (out?.refused !== undefined) return out.refused;
     if (out !== undefined) return replied(b, out);
   }
@@ -283,7 +295,7 @@ function answer(sessionId, text, b, input, env, now) {
     const got = withAwayLock(sessionId, env, () => {
       const away = readAway(sessionId, env);
       const conflict = b && away ? pinConflict(away, readChecklist(sessionId, env), b.room) : null;
-      if (conflict) return { refused: bandAside(sessionId, away, bandOtherRoomText(text, conflict), false, env, now()) };
+      if (conflict) return { refused: roomRefusal(sessionId, away, bandOtherRoomText(text, conflict), now()) };
       return { away, body: readDigest(sessionId, env) };
     });
     if (got.refused !== undefined) return got.refused;
@@ -307,7 +319,7 @@ function answer(sessionId, text, b, input, env, now) {
       const away = readAway(sessionId, env);
       if (!away) return { ended: null };
       const conflict = pinConflict(away, readChecklist(sessionId, env), b.room);
-      if (conflict) return { refused: bandAside(sessionId, away, bandOtherRoomText(text, conflict), false, env, now()) };
+      if (conflict) return { refused: roomRefusal(sessionId, away, bandOtherRoomText(text, conflict), now()) };
       return { ended: endHold(sessionId, env, now(), { locked: true }) };
     });
     if (got.refused !== undefined) return got.refused;
@@ -332,7 +344,7 @@ function answer(sessionId, text, b, input, env, now) {
     const at = now();
     if (b) {
       const conflict = pinConflict(null, readChecklist(sessionId, env), b.room);
-      if (conflict) return bandAside(sessionId, null, bandOtherRoomText(text, conflict), false, env, at);
+      if (conflict) return roomRefusal(sessionId, null, bandOtherRoomText(text, conflict), at);
     }
     // A digest.md with no hold (left by hand or by pruning) is archived, never adopted by this hold.
     const orphan = archiveDigest(sessionId, env, at);
