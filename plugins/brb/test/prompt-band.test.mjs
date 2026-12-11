@@ -784,3 +784,45 @@ test("room refusals at home (a hold start and the item words against a list pinn
     b.release();
   }
 });
+
+// --- BRB-009: notices echo at most BAND_ECHO_MAX characters of sender text
+
+test("an oversized trailing tag, from a sender with no owner set: the context stays within 10,000 with the refusal and the settle line", () => {
+  const b = box();
+  try {
+    const r = runHook(b, "user-prompt-submit", promptInput(b, envelope(`brb clear @${"x".repeat(12_000)}`)));
+    assert.equal(r.json?.decision, undefined);
+    const ctx = r.json.hookSpecificOutput.additionalContext;
+    assert.ok(ctx.length <= CAP, `additionalContext length ${ctx.length}`);
+    assert.ok(ctx.includes("ends in an @word") && ctx.includes("Settle the message as Band requires"), ctx.slice(0, 300));
+    assert.equal(readAway("s1", b.env), null);
+  } finally {
+    b.release();
+  }
+});
+
+test("an owner's brb with an oversized note, refused at home by another room's list: within 10,000 with the refusal and the reply line", () => {
+  const b = owned();
+  try {
+    listed(b, ["SECRET-A"]);
+    const r = runHook(b, "user-prompt-submit", promptInput(b, envelope(`brb ${"lunch ".repeat(2_500)}`, { roomId: ROOM_B })));
+    assert.equal(r.json?.decision, undefined);
+    const ctx = r.json.hookSpecificOutput.additionalContext;
+    assert.ok(ctx.length <= CAP, `additionalContext length ${ctx.length}`);
+    assert.ok(ctx.includes(`the open returned list belongs to Band room ${ROOM_A}`) && ctx.includes("Reply in one line"), ctx.slice(0, 300));
+    assert.equal(readAway("s1", b.env), null);
+  } finally {
+    b.release();
+  }
+});
+
+test("an oversized from-id with no owner set: the setup notice stays short", () => {
+  const b = box();
+  try {
+    const r = runHook(b, "user-prompt-submit", promptInput(b, sender(envelope("brb"), "y".repeat(12_000))));
+    assert.ok(r.json.hookSpecificOutput.additionalContext.length < 1_000);
+    assert.ok(r.json.systemMessage.length < 1_000);
+  } finally {
+    b.release();
+  }
+});

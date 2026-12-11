@@ -303,6 +303,13 @@ export function clearExportedInstruction(open, path) {
 // In a Band room (hooks/user-prompt-submit.mjs, lib/band.mjs). Band shows the room the agent's
 // `jam_reply_to_message`, not its final message and (as far as anyone has checked) no hook frame, so
 // every Band word's output reaches the agent as context with the line to reply, and none blocks.
+// Sender text echoed in a notice (the words, the from-id) is cut to BAND_ECHO_MAX with clipLine,
+// so no Band output grows with the message: the other pieces are fixed text, a note (surfaceWord:
+// 200), ids (lib/band.mjs USABLE_ID: 128) and digests already capped at REASON_CAP.
+
+/** The most characters of sender text a Band notice echoes. */
+export const BAND_ECHO_MAX = 80;
+const echo = (text) => clipLine(text, BAND_ECHO_MAX);
 
 /** The line over every honoured Band word's text: reply with what follows, as one jam reply on message `id`. */
 export function bandReplyLine(id) {
@@ -319,7 +326,7 @@ export const PENDING_BAND_TEXT = "brb: Jo asked for the digest so far (`pending`
 
 /** A brb word from Band while no Band owner id is set: the setup line, with the sender's from-id. */
 export function bandNoOwnerText(fromId) {
-  return `brb: a brb word came through Band, but no Band owner id is set, so brb did nothing: no hold was started and nothing held was read or changed. Reply to this message in one line: "brb ignores Band words until your Band id is in ~/.config/brb/config.json as {\\"bandOwnerIds\\": [\\"${fromId ?? "<your from-id>"}\\"]}." Then treat the message as ordinary.`;
+  return `brb: a brb word came through Band, but no Band owner id is set, so brb did nothing: no hold was started and nothing held was read or changed. Reply to this message in one line: "brb ignores Band words until your Band id is in ~/.config/brb/config.json as {\\"bandOwnerIds\\": [\\"${fromId ? echo(fromId) : "<your from-id>"}\\"]}." Then treat the message as ordinary.`;
 }
 
 /** A brb word from a Band sender who is not a configured owner. */
@@ -327,7 +334,7 @@ export const BAND_NOT_OWNER_TEXT = "brb: this brb word came from a Band sender w
 
 /** A Band word from a room other than the one a pin names (lib/state.mjs pinConflict). */
 export function bandOtherRoomText(word, { pinned, which }) {
-  return `brb: \`${word}\` came from a different Band room than the one that holds earlier material: ${which === "hold" ? "the hold in progress" : "the open returned list"} belongs to Band room ${pinned}. Nothing was started, shown or changed. Reply in one line that this word works only in room ${pinned}${which === "list" ? ", and that the list there needs `brb clear` (or every item ticked) before a hold can start elsewhere" : ""}.`;
+  return `brb: \`${echo(word)}\` came from a different Band room than the one that holds earlier material: ${which === "hold" ? "the hold in progress" : "the open returned list"} belongs to Band room ${pinned}. Nothing was started, shown or changed. Reply in one line that this word works only in room ${pinned}${which === "list" ? ", and that the list there needs `brb clear` (or every item ticked) before a hold can start elsewhere" : ""}.`;
 }
 
 /** A hold start found a digest with no hold and archived it first. */
@@ -342,7 +349,7 @@ export function bandBadEnvelopeText(what) {
 
 /** A Band word that ends in an @word, which brb reads as its panel's tag: refused, never a hold. */
 export function bandTaggedText(words) {
-  return `brb: \`${words}\` ends in an @word, which brb reads as its panel's tag, so it was not read as a brb word; nothing was started or changed. If Jo meant the word, they can send it again without the trailing @word.`;
+  return `brb: \`${echo(words)}\` ends in an @word, which brb reads as its panel's tag, so it was not read as a brb word; nothing was started or changed. Settle the message as Band requires; if Jo meant the word, they can send it again without the trailing @word.`;
 }
 
 /** Appended to the away instruction for a Band prompt while away. The README quotes it. */
