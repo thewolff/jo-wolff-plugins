@@ -19,7 +19,8 @@ All notable changes to brb are recorded here. The format follows
 - Honoured only from the hold's room: a hold started from Band, and the list its `back` writes,
   carry `room` (`away.json`, `checklist.json`). A Band word that would start, end, show, tick or
   clear is checked against both pins under the session lock and refused, changing nothing, when
-  a pin names another room. Typed words and band panel presses never see a pin.
+  a pin names another room. A `brb` while away is checked too: from another room it gets the one
+  refusal line, with no new-turn reset and no away instruction. Typed words and band panel presses never see a pin.
 - No Band output blocks. Each honoured word's text reaches the agent as context under a line
   telling it to reply with one `jam_reply_to_message` on the message; `back` keeps its
   `systemMessage`. While away a Band message also carries brb's Band rules (`BAND_AWAY_RULES`):

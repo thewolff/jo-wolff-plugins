@@ -74,7 +74,7 @@
 // with `@owner/agent` mentions removed, and only when all of these hold: `from-type="human"`, the
 // sender's `from-id` is in config.json `bandOwnerIds` (lib/state.mjs bandOwnerIds), no
 // question-box answer mark, a usable message id and room id, and the word does not end in an
-// @word (the band panel's tag: refused, never a hold). A word that acts is checked, under the
+// @word (the band panel's tag: refused, never a hold). A word that acts (a `brb` while away included) is checked, under the
 // session lock that guards its work, against the room pins (lib/state.mjs pinConflict): the
 // active hold's and the open returned list's. A pin naming another room refuses it and nothing
 // is written. A Band `brb` pins its hold to the envelope's room. A refused or unauthorised word,
@@ -351,6 +351,11 @@ function answer(sessionId, text, b, input, env, now, afterSnapshot) {
     }
     // brb
     if (away) {
+      // A Band `brb` from a room other than the hold's (or the open list's) is refused like any
+      // cross-room word, before the new-turn reset: nothing is written, and the refusal is the one
+      // line alone, with no away instruction (it carries the hold's note). Typed words never see a pin.
+      const conflict = b ? pinConflict(away, readChecklist(sessionId, env), b.room) : null;
+      if (conflict) return roomRefusal(sessionId, null, bandOtherRoomText(text, conflict), now());
       newTurn(sessionId, away, env);
       const at = now();
       const line = alreadyAwayText(away, at);
