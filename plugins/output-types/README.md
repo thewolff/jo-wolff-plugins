@@ -200,6 +200,15 @@ itself when that log cannot be written. The Stop check's own faults go to the sa
 `<iso> Stop <reason>`, with a `output-types Stop failed open: …` line to you; a judge it could not
 use goes to `skipped.log` beside it.
 
+## The Codex tool log
+
+Codex only. `hooks/codex-tool-log.mjs` is registered in `hooks/hooks.codex.json`, which only Codex reads (`.codex-plugin/plugin.json`); Claude Code never runs it. It records each completed tool call (PostToolUse) to `${XDG_STATE_HOME:-~/.local/state}/output-types/codex-tools/<session_id>.jsonl`, through `lib/harness.mjs`, for the Codex Stop checks to read in place of a transcript.
+
+- **Fail-open:** a write fault, stdin that is not JSON, or no answer at the deadline is one line in `errors.log` and exit 0 with nothing on stdout.
+- **Permissions:** the `codex-tools` folder is 0700 and its files 0600, whatever the umask.
+- **Disk bound:** every log line is at most 32 KiB serialized (JSON in UTF-8, every field). Ids and names are cut to 256 characters, and the response, input or prompt is shortened until the line fits, marked `truncated`. A file is rotated once it reaches 1 MiB, and at least one more MiB of rotated history is kept. Writers decide on their own whether the file is full, so concurrent writers can pass the cap by at most 32 KiB each.
+- **Cleanup:** at SessionStart, log files not written for more than 7 days move to `~/.Trash`. **Known limit:** on Linux, where the Trash is `${XDG_DATA_HOME:-~/.local/share}/Trash` and `~/.Trash` does not exist, nothing is moved, so expired logs stay on disk.
+
 ## Developing output-types
 
 The tests run with `node --test` from inside `plugins/output-types/`. `lib/judge.mjs` and

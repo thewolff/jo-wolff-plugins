@@ -174,3 +174,12 @@ Known limits (documented, not fixed):
 - Consumed popup outcome files are removed only by `ctx-watch prune`; ticks do not delete them.
 - The resume trigger keys on the marker's time against the transcript's `timestamp`s (an entry without one is inside the window). A clock that jumps back between SessionStart and Stop can hide a call or count an old one; the phrase trigger does not use time.
 - A ctx call made by a subagent (its own transcript, or `isSidechain: true` in the parent's) does not count for the parent: the parent did not read it.
+
+## The Codex tool log (`hooks/codex-tool-log.mjs`, `lib/harness.mjs`)
+
+Codex only. `hooks/codex-tool-log.mjs` is registered in `hooks/hooks.codex.json`, which only Codex reads (`.codex-plugin/plugin.json`); Claude Code never runs it. It records each completed tool call (PostToolUse) and each user prompt (UserPromptSubmit) to `${XDG_STATE_HOME:-~/.local/state}/ctx-watch/codex-tools/<session_id>.jsonl`, through `lib/harness.mjs`, for the Codex Stop checks to read in place of a transcript.
+
+- **Fail-open:** a write fault, stdin that is not JSON, or no answer at the deadline is one line in `errors.log` and exit 0 with nothing on stdout.
+- **Permissions:** the `codex-tools` folder is 0700 and its files 0600, whatever the umask.
+- **Disk bound:** every log line is at most 32 KiB serialized (JSON in UTF-8, every field). Ids and names are cut to 256 characters, and the response, input or prompt is shortened until the line fits, marked `truncated`. A file is rotated once it reaches 1 MiB, and at least one more MiB of rotated history is kept. Writers decide on their own whether the file is full, so concurrent writers can pass the cap by at most 32 KiB each.
+- **Cleanup:** at SessionStart, log files not written for more than 7 days move to `~/.Trash`. **Known limit:** on Linux, where the Trash is `${XDG_DATA_HOME:-~/.local/share}/Trash` and `~/.Trash` does not exist, nothing is moved, so expired logs stay on disk.

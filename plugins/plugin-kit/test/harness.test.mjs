@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  LOG_MAX_CHARS, codexOutput, filesTouched, harnessOf, lastAssistantMessage, promptHistory, recordToolCall, shellCommand, toolHistory, toolLogDir,
+  LINE_MAX_BYTES, LOG_MAX_CHARS, codexOutput, recordPrompt, filesTouched, harnessOf, lastAssistantMessage, promptHistory, recordToolCall, shellCommand, toolHistory, toolLogDir,
 } from "../lib/harness.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -32,8 +32,8 @@ function stateEnv() {
 }
 
 /** Start one recorder process; resolves with its exit code and stderr. */
-function writer(env, payload, maxBytes, barrier, name) {
-  const args = [WRITER, PLUGIN, JSON.stringify(payload), String(maxBytes), ...(barrier ? [barrier, name] : [])];
+function writer(env, payload, maxBytes, barrier, name, at = "rotate") {
+  const args = [WRITER, PLUGIN, JSON.stringify(payload), String(maxBytes), ...(barrier ? [barrier, name, at] : [])];
   const p = spawn(process.execPath, args, { env, stdio: ["ignore", "ignore", "pipe"] });
   let err = "";
   p.stderr.on("data", (d) => (err += d));
@@ -334,4 +334,114 @@ test("ctx-watch recorder (R9): a Codex user prompt is recorded with its turn_id;
 test("harness.mjs copies (D10): output-types' and ctx-watch's copies are byte-identical to plugin-kit's", () => {
   const source = readFileSync(join(HERE, "..", "lib", "harness.mjs"));
   for (const p of ["output-types", "ctx-watch"]) assert.ok(readFileSync(join(REPO, "plugins", p, "lib", "harness.mjs")).equals(source), `${p}/lib/harness.mjs differs; copy plugin-kit/lib/harness.mjs again`);
+});
+
+// ---- review round 1 (R16, R17, R20, permissions, R19) ----
+
+function seed(env, ids) {
+  for (const id of ids) recordToolCall(PLUGIN, call(id), { env, maxBytes: 1 << 30 });
+  return statSync(join(toolLogDir(PLUGIN, env), `${SID}.jsonl`)).size;
+}
+
+test("tool log (R16): a writer paused after choosing its segment name, while another rotates and appends 05, then finishing with 06, loses nothing", async () => {
+  const { root, env } = stateEnv();
+  const cap = seed(env, ["01", "02", "03", "04"]);
+  const barrier = join(root, "barrier");
+  mkdirSync(barrier);
+  const a = writer(env, call("06"), cap, barrier, "A");
+  await until(() => existsSync(join(barrier, "A.seen")));
+  assert.deepEqual(await writer(env, call("05"), cap), { code: 0, err: "" });
+  writeFileSync(join(barrier, "A.go"), "");
+  assert.deepEqual(await a, { code: 0, err: "" });
+  assert.deepEqual(toolHistory(PLUGIN, SID, { env }).map((c) => c.tool_use_id), ["01", "02", "03", "04", "05", "06"]);
+});
+
+test("tool log (R17): a writer that rotates and appends between a reader's first and later reads hides nothing that was on disk when the read began", () => {
+  const { env } = stateEnv();
+  const cap = seed(env, ["01", "02", "03", "04"]);
+  let ran = false;
+  const ids = toolHistory(PLUGIN, SID, {
+    env,
+    afterFirstRead: () => {
+      const r = spawnSync(process.execPath, [WRITER, PLUGIN, JSON.stringify(call("05")), String(cap)], { env, encoding: "utf8" });
+      assert.equal(r.status, 0, r.stderr);
+      ran = true;
+    },
+  }).map((c) => c.tool_use_id);
+  assert.ok(ran);
+  for (const id of ["01", "02", "03", "04"]) assert.ok(ids.includes(id), `${id} hidden: got ${ids}`);
+  assert.deepEqual(toolHistory(PLUGIN, SID, { env }).map((c) => c.tool_use_id), ["01", "02", "03", "04", "05"]);
+});
+
+const lastLineBytes = (env) => {
+  const text = readFileSync(join(toolLogDir(PLUGIN, env), `${SID}.jsonl`), "utf8").trimEnd().split("\n");
+  return Buffer.byteLength(`${text.at(-1)}\n`);
+};
+
+test("tool log (R20, revised ruling): every serialized line is at most LINE_MAX_BYTES, for Code Reviewer's four cases", () => {
+  const { env } = stateEnv();
+  const cases = {
+    "capped ASCII": call("ascii", { tool_response: "x".repeat(30_000) }),
+    "three-byte UTF-8": call("utf8", { tool_response: "€".repeat(30_000) }),
+    "escaped control characters": call("ctrl", { tool_response: "\u0001".repeat(30_000) }),
+    "oversized id": call("i".repeat(180_000), { tool_response: "" }),
+    "oversized input": call("bigin", { tool_input: { command: "€".repeat(30_000) } }),
+  };
+  for (const [name, payload] of Object.entries(cases)) {
+    recordToolCall(PLUGIN, payload, { env, maxBytes: 1 << 30 });
+    assert.ok(lastLineBytes(env) <= LINE_MAX_BYTES, `${name}: ${lastLineBytes(env)} bytes`);
+  }
+  const h = toolHistory(PLUGIN, SID, { env });
+  assert.deepEqual(h.map((c) => c.truncated), [true, true, true, true, true]);
+  assert.equal(h[3].tool_use_id, "i".repeat(256));
+  // Cut to fit, not emptied: the three-byte response keeps about LINE_MAX_BYTES / 3 characters.
+  assert.ok(h[1].response_text.length > LINE_MAX_BYTES / 3 - 200, `${h[1].response_text.length} characters kept`);
+  recordPrompt(PLUGIN, { session_id: SID, turn_id: "t".repeat(180_000), prompt: "\u0001".repeat(30_000) }, { env, maxBytes: 1 << 30 });
+  assert.ok(lastLineBytes(env) <= LINE_MAX_BYTES, `prompt: ${lastLineBytes(env)} bytes`);
+  assert.equal(promptHistory(PLUGIN, SID, { env })[0].turn_id, "t".repeat(256));
+});
+
+test("tool log (R20 bound): 16 writers that all decided under the cap overshoot it by at most 16 x LINE_MAX_BYTES, with maximal records", async () => {
+  const { root, env } = stateEnv();
+  const cap = seed(env, ["b00"]) * 4;
+  const barrier = join(root, "barrier");
+  mkdirSync(barrier);
+  const names = Array.from({ length: 16 }, (_, i) => `w${String(i + 1).padStart(2, "0")}`);
+  const big = { tool_response: "€".repeat(30_000) };
+  const runs = names.map((n) => writer(env, call(n, big), cap, barrier, n, "append"));
+  await until(() => names.every((n) => existsSync(join(barrier, `${n}.seen`))));
+  for (const n of names) writeFileSync(join(barrier, `${n}.go`), "");
+  for (const r of await Promise.all(runs)) assert.deepEqual(r, { code: 0, err: "" });
+  const current = statSync(join(toolLogDir(PLUGIN, env), `${SID}.jsonl`)).size;
+  assert.ok(current > cap + 15 * (LINE_MAX_BYTES / 2), `the burst did not overshoot with large records (current ${current}, cap ${cap}); the control did not run`);
+  assert.ok(current <= cap + 16 * LINE_MAX_BYTES, `current ${current} > cap ${cap} + 16 x ${LINE_MAX_BYTES}`);
+  recordToolCall(PLUGIN, call("b17"), { env, maxBytes: cap });
+  const dir = toolLogDir(PLUGIN, env);
+  const rotated = readdirSync(dir).filter((f) => f !== `${SID}.jsonl`).reduce((n, f) => n + statSync(join(dir, f)).size, 0);
+  assert.ok(rotated <= cap + (cap + 16 * LINE_MAX_BYTES), `rotated ${rotated}`);
+  assert.equal(toolHistory(PLUGIN, SID, { env }).length, 18);
+});
+
+test("tool log (permissions, manager's ruling): under umask 022 the log folder is 0700 and every log file 0600, rotated segments included", () => {
+  const { env } = stateEnv();
+  const old = process.umask(0o022);
+  try {
+    recordPrompt(PLUGIN, { session_id: SID, turn_id: "turn-1", prompt: "synthetic prompt" }, { env });
+    recordToolCall(PLUGIN, call("m1"), { env, maxBytes: 1 });
+    recordToolCall(PLUGIN, call("m2"), { env, maxBytes: 1 });
+  } finally {
+    process.umask(old);
+  }
+  const dir = toolLogDir(PLUGIN, env);
+  assert.equal(statSync(dir).mode & 0o777, 0o700);
+  const files = readdirSync(dir);
+  assert.ok(files.length >= 2, `${files}`);
+  for (const f of files) assert.equal(statSync(join(dir, f)).mode & 0o777, 0o600, f);
+});
+
+test("codexOutput (R19): PermissionRequest's nested decision keeps only its schema's fields; opaque updatedInput is left alone", () => {
+  const out = codexOutput("PermissionRequest", { hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "allow", extraField: 1, updatedInput: { anything: { nested: true } } } } });
+  assert.deepEqual(out, { hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "allow", updatedInput: { anything: { nested: true } } } } });
+  assert.equal(codexOutput("PermissionRequest", { hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "ask" } } }), null);
+  assert.equal(codexOutput("PermissionRequest", { hookSpecificOutput: { hookEventName: "PermissionRequest", decision: "allow" } }), null);
 });

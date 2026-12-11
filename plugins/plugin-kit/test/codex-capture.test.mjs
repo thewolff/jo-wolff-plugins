@@ -388,3 +388,24 @@ test("credential-shaped env names (task #7 item 1): a segmented token-prefixed n
   const out = JSON.parse(makeRedactor().json(JSON.stringify({ envNames: ["PATH", slack, word] })));
   assert.deepEqual(out.envNames, ["PATH", "<redacted>", word]);
 });
+
+test("credential-shaped env names (R18): a CamelCase setting name is kept; a dense mixed-case run without digits is removed", async () => {
+  const { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, readdirSync, readFileSync } = await import("node:fs");
+  const { spawnSync } = await import("node:child_process");
+  const { tmpdir } = await import("node:os");
+  const { dirname, join } = await import("node:path");
+  const here = dirname(new URL(import.meta.url).pathname);
+  const camel = "MSBuildEnableWorkloadResolver";
+  const dense = "qWeRtYuIoPaSdFgHjKlZxCvB";
+  const base = mkdtempSync(join(tmpdir(), "rec-env3-"));
+  mkdirSync(join(base, "hooks"));
+  copyFileSync(join(here, "codex-capture", "record.mjs"), join(base, "hooks", "record.mjs"));
+  writeFileSync(join(base, "probe.json"), JSON.stringify({ out: join(base, "out") }));
+  spawnSync(process.execPath, [join(base, "hooks", "record.mjs"), "t"], { input: '{"hook_event_name":"Stop"}', encoding: "utf8", env: { ...process.env, NODE_TEST_CONTEXT: "", [camel]: "1", [dense]: "1" } });
+  const f = readdirSync(join(base, "out", "records")).find((n) => n.endsWith(".json"));
+  const names = JSON.parse(readFileSync(join(base, "out", "records", f), "utf8")).envNames;
+  assert.equal(names.includes(camel), true, "CamelCase setting name masked by record.mjs");
+  assert.equal(names.includes(dense), false, "dense mixed-case run survived in record.mjs");
+  const out = JSON.parse(makeRedactor().json(JSON.stringify({ envNames: [camel, dense] })));
+  assert.deepEqual(out.envNames, [camel, "<redacted>"]);
+});

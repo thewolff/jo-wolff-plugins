@@ -26,24 +26,81 @@
 // `<session_id>.<stamp>.jsonl`. A writer appends one line with one O_APPEND write and never
 // rewrites a file. When the current file has reached the cap, the writer renames it to a segment
 // name no other writer can choose (time, pid and random bytes), so a rename never replaces a file
-// and a second writer that saw the same full file renames only the newer, smaller one. Rotated
+// and a second writer that saw the same full file renames only the newer, smaller one. Segments
+// are ordered by their last write (mtime, nanoseconds), never by name: a writer that chose its
+// name earlier can rename later, and its segment then holds the newer lines (R16). Rotated
 // segments are pruned newest-first past the first one that brings their total to the cap, so at
 // least one cap of rotated history is kept beside the current file; older history is lost, and
-// that loss is the only loss. Readers read segments oldest first, then the current file, skip any
-// line that does not parse, and keep the first line for each id, so a retried hook or two
-// writers racing on one id yield one record.
+// that loss is the only loss. Readers read the current file first and list the segments after
+// it, so a rotation between the two moves lines into a segment the reader then finds (R17); they
+// return segment lines oldest first, then the current file's, skip any line that does not parse,
+// and keep the first line for each id, so a retried hook or two writers racing on one id yield
+// one record.
+//
+// Disk bound (R20, manager's revised ruling): every serialized line, JSON plus newline in UTF-8,
+// is at most LINE_MAX_BYTES (32 KiB): id and name fields are cut to 256 characters and the
+// response, input or prompt is shortened until the line fits, marked truncated; a line is never
+// written whole past the maximum. Each writer decides on its own whether the file is full, so N
+// writers that all decide under the cap at once each append one line: a file passes
+// SEGMENT_MAX_BYTES by at most (concurrent writers x LINE_MAX_BYTES), and rotation keeps at most
+// one cap plus one such file of rotated history. An exact bound would need a cross-process lock,
+// which this design rules out.
+//
+// The log records what Jo types (ctx-watch's prompts), so its folder is 0700 and its files 0600
+// whatever the umask (manager's ruling).
 
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, fchmodSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 
 /** output-types' RECORD_MAX_CHARS (plugins/output-types/lib/receipts.mjs): input and response together. */
 export const LOG_MAX_CHARS = 24_000;
-/** A current file at or past this size is rotated before the next append. */
+/** The most bytes one serialized log line (JSON plus newline, UTF-8) may take; see "Disk bound". */
+export const LINE_MAX_BYTES = 32 * 1024;
+/**
+ * A current file at or past this size is rotated before the next append. Concurrent writers can
+ * pass it by at most (writers x LINE_MAX_BYTES); see "Disk bound" above.
+ */
 export const SEGMENT_MAX_BYTES = 1024 * 1024;
 export const LOG_RETENTION_DAYS = 7;
-const SESSION_ID = /^[A-Za-z0-9-]+$/;
+// A session id names a file, so it is bounded as well as restricted.
+const SESSION_ID = /^[A-Za-z0-9-]{1,128}$/;
+/** An id or name field (tool_use_id, turn_id, tool_name) longer than this is cut, and the line marked truncated. */
+const FIELD_MAX_CHARS = 256;
+
+const lineBytes = (line) => Buffer.byteLength(`${JSON.stringify(line)}\n`);
+const cutField = (v) => (typeof v === "string" && v.length > FIELD_MAX_CHARS ? v.slice(0, FIELD_MAX_CHARS) : v);
+
+/**
+ * The line cut to at most LINE_MAX_BYTES serialized: id and name fields to FIELD_MAX_CHARS, then
+ * each bulky field (`bulky`, in order) to the longest prefix with which the line fits, found by
+ * binary search, or to "" when even that is too long. With every bulky field empty the rest is
+ * bounded far below the maximum.
+ */
+function fitLine(line, bulky) {
+  const out = { ...line };
+  for (const k of ["tool_use_id", "turn_id", "tool_name"]) {
+    if (k in out && cutField(out[k]) !== out[k]) {
+      out[k] = cutField(out[k]);
+      out.truncated = true;
+    }
+  }
+  for (const k of bulky) {
+    if (lineBytes(out) <= LINE_MAX_BYTES) break;
+    out.truncated = true;
+    const text = typeof out[k] === "string" ? out[k] : (JSON.stringify(out[k]) ?? "");
+    let lo = 0;
+    let hi = text.length;
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      if (lineBytes({ ...out, [k]: text.slice(0, mid) }) <= LINE_MAX_BYTES) lo = mid;
+      else hi = mid - 1;
+    }
+    out[k] = text.slice(0, lo);
+  }
+  return out;
+}
 
 export function harnessOf(env = process.env) {
   if (!env || typeof env !== "object") return "unknown";
@@ -105,9 +162,12 @@ const OUTPUT = {
   SubagentStop: { top: ["systemMessage", "decision", "reason"], specific: [] },
   PreCompact: { top: ["systemMessage"], specific: [] },
   PostCompact: { top: ["systemMessage"], specific: [] },
+  // Its hookSpecificOutput.decision is itself closed (additionalProperties: false); updatedInput
+  // and updatedPermissions inside it are the tool's own shapes and pass through untouched (R19).
   PermissionRequest: { top: ["systemMessage", "hookSpecificOutput"], specific: ["hookEventName", "decision"] },
   Interrupt: { top: ["systemMessage"], specific: [] },
 };
+const PERMISSION_DECISION = ["behavior", "interrupt", "message", "updatedInput", "updatedPermissions"];
 const DECISIONS = { PreToolUse: ["block"], PostToolUse: ["block"], UserPromptSubmit: ["block"], Stop: ["block"], SubagentStop: ["block"] };
 
 /** The output with the fields Codex does not support removed; null when nothing is left. */
@@ -120,6 +180,12 @@ export function codexOutput(event, output) {
   if ("hookSpecificOutput" in out) {
     const hso = isObject(out.hookSpecificOutput) ? out.hookSpecificOutput : {};
     const kept = Object.fromEntries(Object.entries(hso).filter(([k]) => allowed.specific.includes(k)));
+    if (event === "PermissionRequest" && "decision" in kept) {
+      const d = isObject(kept.decision) ? kept.decision : {};
+      const decision = Object.fromEntries(Object.entries(d).filter(([k]) => PERMISSION_DECISION.includes(k)));
+      if (["allow", "deny"].includes(decision.behavior)) kept.decision = decision;
+      else delete kept.decision;
+    }
     if (kept.permissionDecision !== undefined && !["allow", "deny"].includes(kept.permissionDecision)) {
       delete kept.permissionDecision;
       delete kept.permissionDecisionReason;
@@ -156,35 +222,47 @@ const SEGMENT = /^(.+)\.(\d{15}-\d{20}-\d+-[0-9a-f]{12})\.jsonl$/;
 const segmentName = (sessionId) =>
   `${sessionId}.${String(Date.now()).padStart(15, "0")}-${String(process.hrtime.bigint()).padStart(20, "0")}-${process.pid}-${randomBytes(6).toString("hex")}.jsonl`;
 
-/** The session's rotated segments, oldest first. */
+/** The session's rotated segments, oldest last write first (the name breaks a tie); one removed meanwhile is left out. */
 function segments(dir, sessionId) {
   let names;
   try { names = readdirSync(dir); } catch { return []; }
-  return names
-    .map((n) => [n, SEGMENT.exec(n)])
-    .filter(([, m]) => m && m[1] === sessionId)
-    .sort(([, a], [, b]) => (a[2] < b[2] ? -1 : a[2] > b[2] ? 1 : 0))
-    .map(([n]) => join(dir, n));
+  const found = [];
+  for (const n of names) {
+    const m = SEGMENT.exec(n);
+    if (!m || m[1] !== sessionId) continue;
+    try { found.push({ f: join(dir, n), n, t: statSync(join(dir, n), { bigint: true }).mtimeNs }); } catch { /* pruned meanwhile */ }
+  }
+  return found.sort((a, b) => (a.t < b.t ? -1 : a.t > b.t ? 1 : a.n < b.n ? -1 : a.n > b.n ? 1 : 0)).map((x) => x.f);
 }
 
-function appendLine(plugin, sessionId, line, { env, maxBytes, beforeRotate }) {
+function appendLine(plugin, sessionId, line, { env, maxBytes, beforeRotate, beforeAppend }) {
   const dir = toolLogDir(plugin, env);
-  mkdirSync(dir, { recursive: true });
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  chmodSync(dir, 0o700);
   const current = join(dir, `${sessionId}.jsonl`);
   let size = 0;
   try { size = statSync(current).size; } catch { /* no current file yet */ }
   if (size >= maxBytes) {
-    beforeRotate?.();
     // A name no other writer can pick, so this rename never replaces a file. A writer that saw the
     // same full file and renames second moves only the newer current file, losing nothing.
+    const target = join(dir, segmentName(sessionId));
+    beforeRotate?.();
     try {
-      renameSync(current, join(dir, segmentName(sessionId)));
+      renameSync(current, target);
     } catch (e) {
       if (e.code !== "ENOENT") throw e;
     }
     prune(dir, sessionId, maxBytes);
   }
-  appendFileSync(current, `${JSON.stringify(line)}\n`, { flag: "a" });
+  beforeAppend?.();
+  // One O_APPEND write; the file is 0600 whatever the umask, and a rename keeps that mode.
+  const fd = openSync(current, "a", 0o600);
+  try {
+    fchmodSync(fd, 0o600);
+    writeSync(fd, `${JSON.stringify(line)}\n`);
+  } finally {
+    closeSync(fd);
+  }
 }
 
 /** Keep rotated segments newest-first up to and including the one that brings their total to `maxBytes`; remove the older ones. */
@@ -200,10 +278,10 @@ function prune(dir, sessionId, maxBytes) {
 
 /**
  * Append one PostToolUse call to the plugin's Codex tool log. Writes nothing for a session id
- * that is not [A-Za-z0-9-]+ or a payload that is not a tool call. Throws on a write fault (the
+ * that is not 1 to 128 of [A-Za-z0-9-] or a payload that is not a tool call. Throws on a write fault (the
  * hook runner logs it and exits 0).
  */
-export function recordToolCall(plugin, payload, { env = process.env, now = Date.now(), maxBytes = SEGMENT_MAX_BYTES, beforeRotate } = {}) {
+export function recordToolCall(plugin, payload, { env = process.env, now = Date.now(), maxBytes = SEGMENT_MAX_BYTES, beforeRotate, beforeAppend } = {}) {
   if (!isObject(payload) || typeof payload.session_id !== "string" || !SESSION_ID.test(payload.session_id)) return false;
   if (typeof payload.tool_name !== "string" || typeof payload.tool_use_id !== "string") return false;
   let input = payload.tool_input ?? null;
@@ -217,7 +295,7 @@ export function recordToolCall(plugin, payload, { env = process.env, now = Date.
       response = "";
     } else response = response.slice(0, LOG_MAX_CHARS - inputText.length);
   }
-  const line = {
+  const line = fitLine({
     ts: new Date(now).toISOString(),
     session_id: payload.session_id,
     turn_id: typeof payload.turn_id === "string" ? payload.turn_id : null,
@@ -226,8 +304,8 @@ export function recordToolCall(plugin, payload, { env = process.env, now = Date.
     tool_input: input,
     tool_response: response,
     ...(truncated ? { truncated: true } : {}),
-  };
-  appendLine(plugin, payload.session_id, line, { env, maxBytes, beforeRotate });
+  }, ["tool_response", "tool_input"]);
+  appendLine(plugin, payload.session_id, line, { env, maxBytes, beforeRotate, beforeAppend });
   return true;
 }
 
@@ -236,38 +314,39 @@ export function recordPrompt(plugin, payload, { env = process.env, now = Date.no
   if (!isObject(payload) || typeof payload.session_id !== "string" || !SESSION_ID.test(payload.session_id)) return false;
   if (typeof payload.prompt !== "string" || typeof payload.turn_id !== "string") return false;
   const prompt = payload.prompt.length > LOG_MAX_CHARS ? payload.prompt.slice(0, LOG_MAX_CHARS) : payload.prompt;
-  const line = {
+  const line = fitLine({
     kind: "prompt",
     ts: new Date(now).toISOString(),
     session_id: payload.session_id,
     turn_id: payload.turn_id,
     prompt,
     ...(prompt.length < payload.prompt.length ? { truncated: true } : {}),
-  };
+  }, ["prompt"]);
   appendLine(plugin, payload.session_id, line, { env, maxBytes });
   return true;
 }
 
 /** The session's log lines, oldest segment first; null when no file is readable. */
-function readLines(plugin, sessionId, env) {
+function readLines(plugin, sessionId, env, afterFirstRead) {
   if (typeof sessionId !== "string" || !SESSION_ID.test(sessionId)) return null;
   const dir = toolLogDir(plugin, env);
-  const files = [...segments(dir, sessionId), join(dir, `${sessionId}.jsonl`)];
+  // The current file first, the segments listed after it (R17): see the header.
+  const read = (f) => {
+    try { return readFileSync(f, "utf8"); } catch { return null; }
+  };
+  const current = read(join(dir, `${sessionId}.jsonl`));
+  afterFirstRead?.();
+  const texts = [...segments(dir, sessionId).map(read), current].filter((t) => t !== null);
+  if (texts.length === 0) return null;
   const lines = [];
-  let readable = false;
-  for (const f of files) {
-    let text;
-    try { text = readFileSync(f, "utf8"); } catch { continue; }
-    readable = true;
-    for (const raw of text.split("\n")) {
-      if (!raw) continue;
-      try {
-        const v = JSON.parse(raw);
-        if (isObject(v)) lines.push(v);
-      } catch { /* a line that does not parse is skipped */ }
-    }
+  for (const raw of texts.join("\n").split("\n")) {
+    if (!raw) continue;
+    try {
+      const v = JSON.parse(raw);
+      if (isObject(v)) lines.push(v);
+    } catch { /* a line that does not parse is skipped */ }
   }
-  return readable ? lines : null;
+  return lines;
 }
 
 const MCP = /^mcp__(.+?)__(.+)$/;
@@ -276,8 +355,8 @@ const MCP = /^mcp__(.+?)__(.+)$/;
  * The session's recorded tool calls, oldest first, one per tool_use_id, normalised. `turnId`
  * keeps only that turn's calls. null when the log is missing or unreadable.
  */
-export function toolHistory(plugin, sessionId, { env = process.env, turnId } = {}) {
-  const lines = readLines(plugin, sessionId, env);
+export function toolHistory(plugin, sessionId, { env = process.env, turnId, afterFirstRead } = {}) {
+  const lines = readLines(plugin, sessionId, env, afterFirstRead);
   if (!lines) return null;
   const seen = new Set();
   const out = [];
@@ -318,7 +397,11 @@ export function promptHistory(plugin, sessionId, { env = process.env } = {}) {
 /**
  * Move to the Trash every file in the plugin's tool-log folder last written more than `days`
  * days ago. The Trash is ~/.Trash (macOS); where it does not exist nothing is moved. Returns the
- * names moved. Throws only on a fault other than a file vanishing under it.
+ * names moved.
+ *
+ * Known limit (manager's ruling, recorded not fixed): on Linux, where the Trash is
+ * ${XDG_DATA_HOME:-~/.local/share}/Trash and ~/.Trash does not exist, nothing is ever moved, so
+ * expired logs stay on disk. That errs toward keeping data; Jo's machine is macOS. Throws only on a fault other than a file vanishing under it.
  */
 export function cleanToolLogs(plugin, { env = process.env, now = Date.now(), days = LOG_RETENTION_DAYS } = {}) {
   const dir = toolLogDir(plugin, env);

@@ -59,12 +59,15 @@ if (typeof tp === "string" && tp) {
 }
 
 // A credential pasted where an environment variable name belongs: a known token prefix in any
-// segment, or a 20+ character alphanumeric run holding a digit or both letter cases. An all-letter,
-// one-case word (ENABLE_INTERNATIONALIZATION) is a name. The same rule is in redact.mjs; this file
-// is copied alone into the probe plugin, so it cannot import it.
+// segment, or a 20+ character alphanumeric run holding a digit, or one whose letter case changes
+// between more than a third of its neighbouring characters (random text changes about half the
+// time; CamelCase words like MSBuildEnableWorkloadResolver about a quarter). An all-letter one-case
+// word (ENABLE_INTERNATIONALIZATION) is a name. The same rule is in redact.mjs; this file is copied
+// alone into the probe plugin, so it cannot import it.
 function credentialName(n) {
+  const dense = (r) => [...r].slice(1).filter((c, i) => (c >= "a") !== (r[i] >= "a")).length > (r.length - 1) / 3;
   return /(lin_api_|gh[pousr]_|github_pat_|xox[abprs]-)/i.test(n)
-    || (n.match(/[A-Za-z0-9]{20,}/g) ?? []).some((r) => /\d/.test(r) || (/[a-z]/.test(r) && /[A-Z]/.test(r)));
+    || (n.match(/[A-Za-z0-9]{20,}/g) ?? []).some((r) => /\d/.test(r) || dense(r));
 }
 
 const env = {};
