@@ -363,7 +363,14 @@ function answer(sessionId, text, b, input, env, now, afterSnapshot) {
       if (conflict) return roomRefusal(sessionId, null, bandOtherRoomText(text, conflict), at);
     }
     // A digest.md with no hold (left by hand or by pruning) is archived, never adopted by this hold.
-    const orphan = archiveDigest(sessionId, env, at);
+    // A failed move is rethrown naming the stranded digest, so the fail-open line says which file
+    // to move; no hold is written and the digest stays where it is.
+    let orphan;
+    try {
+      orphan = archiveDigest(sessionId, env, at);
+    } catch (err) {
+      throw new Error(`could not archive the earlier digest ${digestPath(sessionId, env)}, so no hold was started; move that file aside and send brb again (${err?.message ?? String(err)})`, { cause: err });
+    }
     const fresh = freshAway({ since: at, note: word.note, hold: nextHold(sessionId, env), room: b?.room ?? null });
     writeAway(sessionId, fresh, env);
     const notice = word.note ? `${AWAY_NOTICE} (note: ${word.note})` : AWAY_NOTICE;

@@ -47,6 +47,8 @@ All notable changes to brb are recorded here. The format follows
   `archive/<ts>.md` before writing the hold, and names the path (in the typed confirmation, or the
   agent's context for Band). Before, the new hold adopted it. Such a digest is left only by hand
   or by pruning: `back` archives the digest before it removes `away.json`.
+  When that move fails, no hold starts, the digest stays in place, and the fail-open line and
+  `errors.log` name the digest's path, so the owner knows which file to move.
 
 ### Known limits
 
