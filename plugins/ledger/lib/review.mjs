@@ -63,6 +63,28 @@ import * as glm from "./review/glm.mjs";
 
 export const ADAPTERS = Object.freeze({ codex, kimi, claude, glm });
 export const REVIEW_TIMEOUT_MS = 240_000;
+// Bounds of review.timeoutSeconds in whole seconds; config.mjs holds the same two numbers for the
+// loader (importing this module there would close a cycle through failopen.mjs). Change both.
+export const REVIEW_TIMEOUT_MIN_S = 60;
+export const REVIEW_TIMEOUT_MAX_S = 1800;
+
+/** The seconds review.timeoutSeconds gives `lab`, or null when it names none or the value is out of bounds. */
+function labTimeoutSeconds(reviewConfig, lab) {
+  const map = reviewConfig?.timeoutSeconds;
+  if (!map || typeof map !== "object" || Array.isArray(map) || !Object.hasOwn(map, lab)) return null;
+  const s = map[lab];
+  return Number.isInteger(s) && s >= REVIEW_TIMEOUT_MIN_S && s <= REVIEW_TIMEOUT_MAX_S ? s : null;
+}
+
+/**
+ * The timeout in milliseconds for one lab: its review.timeoutSeconds entry when that is a whole
+ * number of seconds within bounds, else `fallbackMs`. Bounds are re-checked here because an
+ * in-process caller may hand in config the loader never saw.
+ */
+export function labTimeoutMs(reviewConfig, lab, fallbackMs = REVIEW_TIMEOUT_MS) {
+  const s = labTimeoutSeconds(reviewConfig, lab);
+  return s === null ? fallbackMs : s * 1000;
+}
 export const META_LAB = "ledger";
 export const DEFAULT_MAX_ROUNDS = 3;
 // Every git call has a deadline: the CLI's (a whole-branch diff can take a while) and the hook's,
@@ -1227,7 +1249,8 @@ const itemLine = (i) => `[${i.severity}] ${i.id ? `${i.id}: ` : ""}${i.text.spli
  * is the commit the labs read even if HEAD moves while they run. `--base` changes only the diff
  * the labs read: the rounds, the outstanding findings and the base recorded in each row always
  * come from the branch's own base (defaultBase), so a narrower diff cannot drop a finding
- * without the judge.
+ * without the judge. `timeoutMs` is the fallback for a lab review.timeoutSeconds does not name
+ * (labTimeoutMs); the CLI never passes it, so in use it is REVIEW_TIMEOUT_MS.
  * @returns {Promise<{ code: number, text: string }>}
  */
 export async function runReview({ db, dbPath, cwd, env = process.env, config, labs = null, base = null, forceRound = false, claudex = [], sessionId = null, cli = "ledger", now = () => Date.now(), timeoutMs = REVIEW_TIMEOUT_MS }) {
@@ -1268,7 +1291,7 @@ export async function runReview({ db, dbPath, cwd, env = process.env, config, la
       if (lab === "codex" && approval) return approval.result;
       const adapter = ADAPTERS[lab];
       if (!adapter) throw new Error(`unknown lab ${lab}; supported: ${Object.keys(ADAPTERS).join(", ")}`);
-      return adapter.run({ diff: input, timeoutMs, env, config: config.review ?? {} });
+      return adapter.run({ diff: input, timeoutMs: labTimeoutMs(config.review, lab, timeoutMs), env, config: config.review ?? {} });
     }),
   );
   // Each lab's serious findings still open on this branch, this commit's earlier rows included:
@@ -2077,10 +2100,16 @@ export function labChecks(cfg, env = process.env) {
     if (!adapter) return { status: "warn", name: `review ${lab}`, text: `unknown lab; supported: ${Object.keys(ADAPTERS).join(", ")}`, detail: [] };
     const bin = env[`LEDGER_REVIEW_BIN_${lab.toUpperCase()}`] || adapter.defaultBin;
     const found = which(bin, env);
+    const s = labTimeoutSeconds(review, lab);
+    const timeout = `; timeout ${s ?? REVIEW_TIMEOUT_MS / 1000}s (${s === null ? "default" : "review.timeoutSeconds"})`;
     return found
-      ? { status: "ok", name: `review ${lab}`, text: `${bin} found at ${found}`, detail: [] }
-      : { status: "warn", name: `review ${lab}`, text: `${bin} not found on PATH; \`ledger review\` will record ${lab} as unavailable`, detail: [] };
+      ? { status: "ok", name: `review ${lab}`, text: `${bin} found at ${found}${timeout}`, detail: [] }
+      : { status: "warn", name: `review ${lab}`, text: `${bin} not found on PATH; \`ledger review\` will record ${lab} as unavailable${timeout}`, detail: [] };
   });
+  const strangers = Object.keys(review.timeoutSeconds ?? {}).filter((k) => !Object.hasOwn(ADAPTERS, k));
+  if (strangers.length) {
+    labs.push({ status: "warn", name: "review timeouts", text: `review.timeoutSeconds names ${strangers.join(", ")}, not a lab (${Object.keys(ADAPTERS).join(", ")}); those labs keep ${REVIEW_TIMEOUT_MS / 1000}s`, detail: [] });
+  }
   const judge = judgeCommand(cfg.config, env);
   labs.push(
     judge.command

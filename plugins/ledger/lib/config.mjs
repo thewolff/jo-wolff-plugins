@@ -50,8 +50,14 @@ export const DEFAULTS = Object.freeze({
   digest: Object.freeze({ enabled: true, issue: "thewolff/jo-issues#325" }),
   decisionLog: Object.freeze({ enabled: true }),
   branches: Object.freeze({ enabled: true }),
-  review: Object.freeze({ mode: "gate", labs: Object.freeze(["codex"]), models: null, profiles: null, maxRounds: 3, judgeCommand: null, claudexDirs: Object.freeze(["~/agent-scratch/{repo}"]), bandOwnerIds: Object.freeze([]) }),
+  review: Object.freeze({ mode: "gate", labs: Object.freeze(["codex"]), models: null, profiles: null, timeoutSeconds: null, maxRounds: 3, judgeCommand: null, claudexDirs: Object.freeze(["~/agent-scratch/{repo}"]), bandOwnerIds: Object.freeze([]) }),
 });
+
+// Bounds of review.timeoutSeconds, in whole seconds. review.mjs exports the same two numbers for
+// its resolver; they are written twice because importing review.mjs here would close a cycle
+// (review.mjs → failopen.mjs → config.mjs). Change both together.
+export const REVIEW_TIMEOUT_MIN_S = 60;
+export const REVIEW_TIMEOUT_MAX_S = 1800;
 
 /** Keys only the user file (and the defaults) may set: a project file's value for them is ignored. */
 export const USER_ONLY_KEYS = Object.freeze(["review", "digest"]);
@@ -85,7 +91,7 @@ const SHAPE = {
   digest: { enabled: "boolean", issue: "owner/repo#number" },
   decisionLog: { enabled: "boolean" },
   branches: { enabled: "boolean" },
-  review: { mode: "off|advise|gate", labs: "string[]", models: "{lab: string}|null", profiles: "{lab: string}|null", maxRounds: "positive integer", judgeCommand: "string|null", claudexDirs: "string[]", bandOwnerIds: "string[]" },
+  review: { mode: "off|advise|gate", labs: "string[]", models: "{lab: string}|null", profiles: "{lab: string}|null", timeoutSeconds: "{lab: seconds 60-1800}|null", maxRounds: "positive integer", judgeCommand: "string|null", claudexDirs: "string[]", bandOwnerIds: "string[]" },
 };
 
 /** Every leaf key in dotted form, in SHAPE order. */
@@ -165,6 +171,8 @@ function typeOk(expected, value) {
       return parseIssue(value) !== null;
     case "{lab: string}|null":
       return value === null || (typeof value === "object" && !Array.isArray(value) && Object.values(value).every((v) => typeof v === "string" && v.length > 0));
+    case "{lab: seconds 60-1800}|null":
+      return value === null || (typeof value === "object" && !Array.isArray(value) && Object.values(value).every((v) => Number.isInteger(v) && v >= REVIEW_TIMEOUT_MIN_S && v <= REVIEW_TIMEOUT_MAX_S));
     default:
       return false;
   }
