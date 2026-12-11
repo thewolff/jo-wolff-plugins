@@ -11,6 +11,8 @@ import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "no
 import { join } from "node:path";
 
 import { HITL_MARK } from "../lib/band.mjs";
+import { endHold } from "../lib/back.mjs";
+import { handle } from "../hooks/user-prompt-submit.mjs";
 import { checklistPath, freshAway, freshChecklist, readAway, readChecklist, writeAway, writeChecklist } from "../lib/state.mjs";
 import { AWAY_NOTICE, BAND_AWAY_RULES, BAND_NOT_OWNER_TEXT, NOT_AWAY_TEXT, NO_OPEN_TEXT, PENDING_BAND_TEXT, bandBadEnvelopeText, bandReplyLine, bandTaggedText } from "../lib/text.mjs";
 import { hold } from "../scripts/brb.mjs";
@@ -32,6 +34,8 @@ function say(b, text, opts = {}) {
   const r = runHook(b, "user-prompt-submit", promptInput(b, envelope(text, opts)));
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.json?.decision, undefined, `no Band output blocks: ${r.stdout.slice(0, 300)}`);
+  // A fault (the runner's 4 s deadline, a lock held past 2 s) is named here, not by a later assertion.
+  assert.doesNotMatch(r.json?.systemMessage ?? "", /^brb UserPromptSubmit failed open: /, `the hook failed open on ${JSON.stringify(text)}`);
   const ctx = r.json?.hookSpecificOutput?.additionalContext;
   if (ctx !== undefined) assert.ok(ctx.length <= CAP, `additionalContext length ${ctx.length}`);
   return { ...r, ctx: ctx ?? "", sys: r.json?.systemMessage };
@@ -698,6 +702,84 @@ test("an agent's back while away (scenario shape): the hold stays and the agent 
     const r = runHook(b, "user-prompt-submit", promptInput(b, body(fixture("incoming-agent"), "back")));
     assert.ok(readAway("s1", b.env));
     assert.ok(r.json.hookSpecificOutput.additionalContext.includes("While away, in Band:"));
+  } finally {
+    b.release();
+  }
+});
+
+// --- BRB-007: a list opened between the item path's unlocked snapshot and its dispatch
+
+test("a Band item word whose snapshot saw no list, then a `back` opens room A's list before dispatch: a word from B is refused (show, done, clear)", () => {
+  for (const w of ["1", "done 1", "brb clear"]) {
+    const b = owned();
+    try {
+      say(b, "brb");
+      hold("s1", "SECRET-A", { env: b.env });
+      let ran = false;
+      // The seam runs after the item path's unlocked checklist read: a concurrent `back` lands there.
+      const afterSnapshot = () => {
+        if (ran) return;
+        ran = true;
+        endHold("s1", b.env);
+      };
+      const out = handle(promptInput(b, envelope(w, { roomId: ROOM_B })), { env: b.env, afterSnapshot });
+      assert.ok(ran, `${w}: the seam ran`);
+      const list = readChecklist("s1", b.env);
+      assert.equal(list.room, ROOM_A, w);
+      assert.equal(list.items[0].done, false, `${w}: not ticked`);
+      assert.ok(!JSON.stringify(out).includes("SECRET-A"), `${w}: no item text released into room B`);
+      assert.ok(out.hookSpecificOutput.additionalContext.includes(`the open returned list belongs to Band room ${ROOM_A}`), `${w}: ${JSON.stringify(out)}`);
+    } finally {
+      b.release();
+    }
+  }
+});
+
+test("a typed item word at home with no list still leaves no session directory", () => {
+  const b = owned();
+  try {
+    assert.equal(typed(b, "done 1").stdout, "");
+    assert.equal(existsSync(b.stateDir("s1")), false);
+  } finally {
+    b.release();
+  }
+});
+
+// --- BRB-008: a room refusal changes nothing, not even the Stop hook's per-turn counters
+
+test("room refusals from a hold with backstopped set and tool-less stops counted leave away.json, digest.md and checklist.json byte for byte", () => {
+  const b = owned();
+  try {
+    say(b, "brb");
+    hold("s1", "SECRET-A", { env: b.env });
+    writeAway("s1", { ...readAway("s1", b.env), backstopped: true, toolLessStops: 2 }, b.env);
+    const before = files(b);
+    for (const w of ["pending", "back"]) {
+      const r = say(b, w, { roomId: ROOM_B });
+      assert.ok(r.ctx.includes(`belongs to Band room ${ROOM_A}`), w);
+      assert.deepEqual(files(b), before, w);
+    }
+    assert.equal(readAway("s1", b.env).backstopped, true);
+    assert.equal(readAway("s1", b.env).toolLessStops, 2);
+    // An unauthorised message is a new turn as before (A5): the counters reset.
+    say(b, "back", { from: OTHER });
+    assert.equal(readAway("s1", b.env).backstopped, false);
+  } finally {
+    b.release();
+  }
+});
+
+test("room refusals at home (a hold start and the item words against a list pinned to A) write nothing", () => {
+  const b = owned();
+  try {
+    listed(b, ["SECRET-A"]);
+    const before = files(b);
+    const seq = b.read(join(b.stateDir("s1"), "hold.seq"));
+    for (const w of ["brb", "1", "done 1", "brb clear"]) {
+      assert.ok(say(b, w, { roomId: ROOM_B }).ctx.includes("the open returned list belongs to Band room"), w);
+      assert.deepEqual(files(b), before, w);
+    }
+    assert.equal(b.read(join(b.stateDir("s1"), "hold.seq")), seq, "no hold number issued");
   } finally {
     b.release();
   }
