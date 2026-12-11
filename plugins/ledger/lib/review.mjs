@@ -53,7 +53,7 @@ import { transaction } from "./db.mjs";
 import { logError } from "./failopen.mjs";
 import { nowIso } from "./time.mjs";
 import { newId } from "./ids.mjs";
-import { parseItems, receiptSection, severityCounts, which } from "./review/common.mjs";
+import { keptOutputLines, parseItems, receiptSection, renderKeptOutput, severityCounts, which } from "./review/common.mjs";
 import { ask as askJudge, focusPattern, judgeCommand, passageFor, quotations, RECEIPT_CHANGED_QUESTION } from "./ledger-judge.mjs";
 import { findApproval } from "./review/claudex.mjs";
 import * as codex from "./review/codex.mjs";
@@ -254,7 +254,7 @@ export const ROOT_BASE = EMPTY_TREE;
 
 /** The bare insert, for use inside a transaction that is already open; returns the new row's id. */
 function insertRowTx(db, r) {
-  const res = db.prepare("INSERT INTO cc_reviews (session_id, cwd, head_sha, base_ref, branch, lab, model, verdict, findings, findings_json, reason, at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)").run(
+  const res = db.prepare("INSERT INTO cc_reviews (session_id, cwd, head_sha, base_ref, branch, lab, model, verdict, findings, findings_json, reason, output, at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)").run(
     r.sessionId ?? null,
     r.cwd,
     r.head,
@@ -266,6 +266,7 @@ function insertRowTx(db, r) {
     r.findings ?? null,
     r.items?.length ? JSON.stringify(r.items) : null,
     r.reason ?? null,
+    r.output ?? null,
     r.at,
   );
   return Number(res.lastInsertRowid);
@@ -1301,11 +1302,12 @@ export async function runReview({ db, dbPath, cwd, env = process.env, config, la
   const owed = outstanding(db, top, rounds, head);
   // The findings text of every row is rendered from its items when it is published (settle), so
   // the carried annotation lives on the item as `note`.
-  const carried = (entry, reason) => ({
+  const carried = (entry, reason, output = null) => ({
     verdict: "findings",
     items: entry.items.map((it) => ({ ...it, since: it.since ?? entry.row.head_sha, note: `from round ${entry.round}` })),
     model: entry.row.model,
     reason,
+    output,
   });
   const out = [`review of ${short(head)} (${range}) in ${top}, round ${round} of ${max}${round > max ? " (forced)" : ""}:`];
   let anyFindings = false;
@@ -1313,7 +1315,7 @@ export async function runReview({ db, dbPath, cwd, env = process.env, config, la
     // Dismissals on an ancestor commit that the carry test lets through (git runs here, outside
     // the write lock); one on HEAD's own sha is applied by publishLabRow under the lock.
     const carry = carriedDismissals(db, top, lab, head, given.items ?? []);
-    const stored = publishLabRow(db, dbPath, { sessionId, cwd: top, head, base: branchBase ?? ROOT_BASE, branch, lab, model: given.model, verdict: given.verdict, findings: given.findings, items: given.items, reason: given.reason ?? null, at: given.at ?? nowIso(now()) }, { eligible: carry.eligible });
+    const stored = publishLabRow(db, dbPath, { sessionId, cwd: top, head, base: branchBase ?? ROOT_BASE, branch, lab, model: given.model, verdict: given.verdict, findings: given.findings, items: given.items, reason: given.reason ?? null, output: given.output ?? null, at: given.at ?? nowIso(now()) }, { eligible: carry.eligible });
     const r = { ...stored, carried: given.carried };
     const model = r.model ? ` (${r.model})` : "";
     if (r.verdict === "findings") {
@@ -1322,6 +1324,8 @@ export async function runReview({ db, dbPath, cwd, env = process.env, config, la
     } else if (r.verdict === "pass-with-nits") out.push(`${lab}: pass with nits${model}: ${countsText(severityCounts(r.items))}${r.reason ? ` · ${r.reason}` : ""}`, indent(r.findings));
     else if (r.verdict === "unavailable") out.push(`${lab}: unavailable: ${r.reason}`);
     else out.push(`${lab}: pass${model}${r.reason ? ` · ${r.reason}` : ""}`);
+    // A lab that timed out or exited non-zero: each stream's byte count and last lines (0.4.14).
+    if (r.output) out.push(indent(keptOutputLines(r.output).join("\n")));
     for (const it of judged) out.push(`  judge ${it.judge}: ${itemLine(it)} (round ${fromRound})`);
     for (const it of r.items ?? []) if (it.dismissed && it.dismissed.sha !== head) out.push(`  dismissed carried: ${it.id} (${lab}, ${it.dismissed.disposition}, from ${short(it.dismissed.sha)})`);
     out.push(...carry.lines);
@@ -1339,13 +1343,14 @@ export async function runReview({ db, dbPath, cwd, env = process.env, config, la
   for (let i = 0; i < list.length; i++) {
     const lab = list[i];
     const res = results[i];
-    let r = res.status === "fulfilled" ? res.value : { verdict: "unavailable", reason: res.reason?.message ?? String(res.reason), model: null, findings: null, items: [] };
+    // A rejection from runProcess carries the lab's kept output (timeout or non-zero exit).
+    let r = res.status === "fulfilled" ? res.value : { verdict: "unavailable", reason: res.reason?.message ?? String(res.reason), model: null, findings: null, items: [], output: res.reason?.output ? renderKeptOutput(res.reason.output) : null };
     const before = owed.get(lab);
     const at = nowIso(now());
     const ids = { rounds, lab, head, at };
     if (r.verdict === "unavailable") {
       if (before) {
-        const c = carried(before, `unavailable (${r.reason}); its findings from round ${before.round} stay open`);
+        const c = carried(before, `unavailable (${r.reason}); its findings from round ${before.round} stay open`, r.output);
         record(lab, { ...c, items: assignIds(c.items, { ...ids, stored: before.row.head_sha, replyStored: true }), carried: true, at });
       } else record(lab, { ...r, at });
       continue;
@@ -1769,6 +1774,7 @@ export function status({ db, cwd, config, cli = "ledger" }) {
     const superseded = r.lab !== META_LAB && !latestIds.has(r.id) ? " (superseded)" : "";
     out.push(`${r.at}  ${r.lab.padEnd(7)} ${r.verdict}${r.model ? ` (${r.model})` : ""}${r.reason ? ` · ${r.reason}` : ""}${superseded}`);
     if (r.findings) out.push(indent(r.findings));
+    if (r.output) out.push(indent(keptOutputLines(r.output).join("\n")));
   }
   const dismissed = state.labRows.flatMap((r) => rowItems(r).filter((i) => i.dismissed).map((i) => ({ lab: r.lab, item: i })));
   if (dismissed.length) {
