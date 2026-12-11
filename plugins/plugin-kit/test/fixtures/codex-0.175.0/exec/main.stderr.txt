@@ -1,0 +1,83 @@
+session id: 01a26299-50c0-7a82-8d95-c8c2fb1b2f5b
+hook: SessionStart
+hook: SessionStart
+hook: SessionStart
+hook: SessionStart Completed
+hook: SessionStart Completed
+hook: SessionStart Completed
+hook: UserPromptSubmit
+hook: UserPromptSubmit Completed
+hook: PreModelRequest
+hook: PreModelRequest Completed
+hook: PostModelRequest
+hook: PostModelRequest Completed
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse Completed
+hook: PreToolUse Failed
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Failed
+hook: PreModelRequest
+hook: PreModelRequest Completed
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse Completed
+hook: PreToolUse Failed
+hook: PostToolUse
+hook: PostToolUse
+hook: PostModelRequest
+hook: PostToolUse Completed
+hook: PostToolUse Failed
+hook: PostModelRequest Completed
+hook: PreModelRequest
+hook: PreModelRequest Completed
+hook: PostModelRequest
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PostModelRequest Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Failed
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+hook: PostToolUse Failed
+hook: PreModelRequest
+hook: PreModelRequest Completed
+hook: PostModelRequest
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse Failed
+hook: PreToolUse Failed
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Failed
+hook: PostToolUse Failed
+hook: PostModelRequest Completed
+hook: PreModelRequest
+hook: PreModelRequest Completed
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse Failed
+hook: PreToolUse Failed
+hook: PostModelRequest
+hook: PostModelRequest Completed
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Failed
+hook: PostToolUse Failed
+hook: PreModelRequest
+hook: PreModelRequest Completed
+hook: PostModelRequest
+hook: PostModelRequest Completed
+hook: Stop
+hook: Stop Completed
