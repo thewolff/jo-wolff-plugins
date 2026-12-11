@@ -61,6 +61,14 @@ working; this skill is what it needs from you.
    An item is done only when the person types `done N` or ticks it in the band; your reply on
    an item leaves it open, whatever you resolved.
 
+9. **In a Band room**, each brb word's text arrives as context under
+   `brb: this came through Band message <id> …` (or, for `brb`, `brb: Jo started a hold from
+   Band message <id> …`). Band does not show your final message there: send what the context
+   tells you to reply, verbatim, as one `jam_reply_to_message` on that message id. While away,
+   the lines `While away, in Band:` after the away instruction apply as well: hold asks in jam
+   replies too, settle every Band message (`jam_no_reply` for one from the person that needs no
+   answer), and start replies to the person with the still-away line.
+
 The person reads the digest with `pending` (which does not clear it) or `back` (which lists it
 and opens the items one at a time).
 
@@ -85,6 +93,15 @@ and opens the items one at a time).
   undo. A turn that ends with no keep-working reply is not this signal: the hook lets an `idle:`
   stop, a tool-less stop with nothing new, the second tool-less stop and the third continuation
   in a row with nothing new end silently or with a line for the person.
+- **`jam_reply_to_message` is not available or fails.** The word's effect already happened (the
+  hold started or ended); settle the message the way Band's own instruction says and put the
+  text you were told to reply with in your final message, so it is not lost.
+- **`jam_no_reply` is not available.** Settle a message that needs no answer with a one-line
+  `jam_reply_to_message` instead; while away that line is the still-away line.
+- **A refusal notice arrives instead** (`brb: a brb word came through Band, but no Band owner id
+  is set …`, `… not a configured owner …`, `… came from a different Band room …`, `… has no usable
+  …`, or `… ends in an @word …`): reply with the one line it gives and change nothing; brb did
+  not act on the word.
 - The person is not away (no `brb` was typed): this skill does not apply; ask as usual.
 
 The scenario that proves the hook's first outcome is `evals/prompt-brb.scenario.json`; the
