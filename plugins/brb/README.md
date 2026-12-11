@@ -108,6 +108,62 @@ away instruction below as `additionalContext`; a resume, clear or compaction car
 at SessionStart with one line for you (`brb: away since <when>; N held. Type \`back\` to read
 them.`).
 
+A hold start, typed or from Band, first moves a `digest.md` that has no `away.json` (left by
+hand, or by pruning) to `archive/<when>.md` and names that path: in the confirmation when typed,
+in the agent's context when sent through Band. A hold never adopts an earlier hold's digest.
+
+### In a Band room
+
+An agent that Band runs gets each room message as one prompt: Band's instruction header, one
+`<band-message …>` element with the sender's text, then context. From 0.7.0 brb reads its words
+from that element, so `brb`, `back`, `pending` and the returned-digest words work when you send
+them to the agent in the room, with or without `@owner/agent` mentions anywhere in the message.
+
+**Setup, once.** brb honours a Band word only from a Band id you list. Put your id (the
+`from-id` on your messages; the refusal notice quotes it) in
+`${XDG_CONFIG_HOME:-~/.config}/brb/config.json`, merged with any keys already there:
+
+```json
+{ "bandOwnerIds": ["<your from-id>"] }
+```
+
+It takes effect on the next message, with no restart. Remove the key to turn it off. Listing an
+id also trusts every agent that holds Band's send-as-owner grant on that account: such an agent
+posts with your `from-id`. Revoke that grant first if that matters to you (ledger's
+`review.bandOwnerIds` states the same limit).
+
+A word is honoured only when every one of these holds: the prompt starts with Band's header;
+it has exactly one message element; `from-type` is exactly `human`; the `from-id` is listed;
+the body is not a question-box answer; the element carries a usable message id and room id;
+and the word does not end in an `@word` (the band panel's tag, never a hold from Band). No Band
+word blocks the prompt: a blocked prompt starts no turn and the room message would stay
+unsettled. Instead the agent is told to send the word's output as one `jam_reply_to_message`.
+
+| You send in the room | What happens | What the room shows (the agent's reply) |
+|---|---|---|
+| `brb` or `brb <note>` | the hold begins, pinned to this room | the confirmation line |
+| `brb` while away | nothing changes | `brb: still away since … N held …` |
+| `pending` while away | nothing changes | the digest so far |
+| `back` while away | the hold ends as when typed; the list is pinned to the hold's room | the numbered list |
+| `3`, `done 3`, `brb clear` (list open) | as when typed | the item, the tick line, or the clear block |
+| `back` or `pending` while home | nothing | an ordinary reply |
+
+**Rooms.** A hold started from Band, and the list its `back` writes, are pinned to that room
+(`room` in `away.json` and `checklist.json`). A Band word from any other room that would start,
+end, show, tick or clear is refused with one line naming the room it belongs to, and nothing
+changes. A Band `brb` while a list pinned to another room is open is refused until that list
+is cleared there or locally. The session's own window is never limited by a pin: a word typed
+there, or pressed on the band, acts as in 0.6.1, and a typed `back` of a pinned hold keeps the
+list pinned. A typed hold is unpinned; a Band word from any room the owner sends from may act
+on it.
+
+**Refusals, each one line in the room:** no owner id set (the setup line above, with your
+`from-id`; also a `systemMessage`); a sender who is not listed; a word from another room; an
+envelope with no usable id or room (also a `systemMessage` and one `errors.log` line: Band's
+format changed); a word ending in `@word`. Messages from agents, question-box answers and
+everything else that is not a word take the ordinary path: while away, the away instruction
+with brb's Band rules (see "The contract") rides along, and the hold stays.
+
 ## The contract
 
 This is the away instruction, exactly as the agent reads it each turn while you are away
@@ -126,6 +182,18 @@ While away:
 5. Start every reply with this line, as its first line: brb: still away (<duration>, <N> held) — say `back` to read them. A Stop hook sends a reply without it back once.
 6. A fire answered does not end the hold. When Jo replies to a fire or answers a question, answer that, then go back to body-only replies ending `idle: <why>` when nothing is runnable. Jo's reply is not `back`; only the prompt `back` on its own ends the hold.
 <N> items held so far.
+```
+
+While away, a prompt that is a Band message gets these lines after the instruction
+(`lib/text.mjs` `BAND_AWAY_RULES`):
+
+```
+While away, in Band:
+- The rules above cover what you send Jo with `jam_reply_to_message` or `jam_send` as well as your final message: no question, no `Needs you` section and no closing ask in a message to Jo; hold each with the command in rule 2.
+- Band's instruction to ask the person through your question tool does not apply to Jo while the hold is on: hold the question instead. Messages to and from other agents are unaffected.
+- Settle every Band message as Band requires. A message from Jo that needs no answer gets `jam_no_reply`.
+- An `on fire:` line goes in your final message (brb raises a desktop notification from it) and in one room message to Jo.
+- The still-away line starts your final message and your replies to Jo, never a message to anyone else; your final message ends with `idle: <why>` when nothing is runnable.
 ```
 
 The on-fire kinds mirror agent-system 2.0's surface (`surface/src/batch.ts` `onFire`), so an
@@ -445,6 +513,9 @@ open an issue naming the surface and the Claude Code version.
   `lib/state.mjs` `mergeChecklist`; removed once every item is ticked or by `brb clear`),
   `hold.seq` (the last hold number issued in the session, `lib/state.mjs` `nextHold`, so a
   number is never reused after `away.json` and `checklist.json` are gone),
+  `room` in `away.json` and `checklist.json` (the Band room a hold started from Band is pinned
+  to; absent for a typed hold and every record from before 0.7.0; a value that is not a usable
+  id reads as unpinned),
   `export/<when>-<what>.md` (the whole text of a `brb clear` block or
   an item too long for a hook's context). A `back-requested` file left by 0.4.0 or 0.4.1 is no longer read;
   prune removes it with the rest.
@@ -455,6 +526,9 @@ open an issue naming the surface and the Claude Code version.
   or unparsable file is the defaults and a field that is not a non-negative integer is ignored.
   `hideRows` is on with no file or no key, off for `"off"` or `false`, and off for a file that
   cannot be read or parsed or any other value (the switch fails toward showing the transcript).
+  `bandOwnerIds` (a list of Band `from-id`s, default none) is who may use brb's words in a Band
+  room; a missing or unparsable file, or a value that is not a list, is none, and every Band word
+  is refused with the setup line.
 - `BRB_DESKTOP_NOTIFY=off` turns off the macOS notification. `BRB_HARNESS=omp` is set by the OMP
   adapter, never by hand; under it the OSC 9 sequence is left out and the keep-working answer is
   `decision: "block"`. `BRB_SESSION_ID` (then `CLAUDE_CODE_SESSION_ID`) names the session for
@@ -465,6 +539,12 @@ open an issue naming the surface and the Claude Code version.
 - **Hooks disabled or the plugin not loaded.** `brb` reaches the model as a prompt and nothing
   is held. The tell: no confirmation line in reply to `brb` (the line
   `evals/prompt-brb.scenario.json` proves). Nothing to undo; the word is just a word to the model.
+- **Band words are ignored until `bandOwnerIds` is set.** Each Band `brb`, `back`, `pending` or
+  `brb …` form gets a one-line reply naming the setup (`evals/prompt-band-no-owner.scenario.json`)
+  and changes nothing. Band's own rendering is untested here: whether the room shows a hook
+  `systemMessage` or the agent's final message has not been observed, so brb assumes neither and
+  has the agent reply with `jam_reply_to_message`; `evals/manifest.json` lists the live room check
+  under `manual`.
 - **The hold command cannot find its session.** With no `--session`, no `BRB_SESSION_ID` or
   `CLAUDE_CODE_SESSION_ID`, and two or more sessions away on this machine, `hold` refuses
   (`several holds are away (…); pass --session <id>`, exit 1) rather than file the ask under
@@ -538,7 +618,7 @@ Every hook runs under `lib/hook-runner.mjs` and exits 0 whatever happens; a faul
 `${XDG_STATE_HOME:-~/.local/state}/brb/errors.log` and a `systemMessage`. The full table is
 [HOW-IT-FAILS.md](HOW-IT-FAILS.md). `test/hook-contract.test.mjs` proves the five fault inputs;
 `evals/manifest.json` declares what each hook can answer and `evals/prompt-brb.scenario.json` is
-the first scenario that proves it; `e2e/live-run.sh` runs every scenario for the nightly canary;
+the first scenario that proves it (for a Band room, `evals/prompt-band-no-owner.scenario.json`); `e2e/live-run.sh` runs every scenario for the nightly canary;
 the `state` field of `.claude-plugin/plugin.json` names what the plugin keeps outside the
 worktree and `scripts/prune.mjs` removes what is older than its retention.
 
@@ -546,10 +626,22 @@ worktree and `scripts/prune.mjs` removes what is older than its retention.
 
 `node --test` from `plugins/brb/` runs everything: the state round-trip, the splitter, the three
 hooks as spawned processes with fixture stdin and fixture transcripts, the returned digest worked
-one item at a time (`test/returned-digest.test.mjs`), the hold command as a
+one item at a time (`test/returned-digest.test.mjs`), Band envelopes against captured fixtures
+(`test/band.test.mjs`, `test/prompt-band.test.mjs`; `test/capture-band-fixtures.mjs` is run by
+hand), the hold command as a
 spawned process, the OMP adapter's handlers, the band's data, view, query and action layers.
-`bash e2e/live-run.sh --no-live` replays the eighteen `evals/*.scenario.json` offline. `claude
+`bash e2e/live-run.sh --no-live` replays the twenty-two `evals/*.scenario.json` offline. `claude
 plugin test` runs the band mod itself (`mods/band/tests/band.test.tsx`).
+
+## Changes in 0.7.0
+
+brb's words work in a Band room. A Band message from an owner listed in config.json
+`bandOwnerIds` is read as if typed: `brb`, `back`, `pending` and the returned-digest words, with
+`@owner/agent` mentions removed. A hold started from Band, and its list, are pinned to the room,
+and a Band word from another room is refused. No Band word blocks; the agent replies in the room
+with `jam_reply_to_message`. Unlisted senders, agents, tagged words and malformed envelopes act
+on nothing. A hold start, typed or Band, archives a digest left with no hold instead of adopting
+it. See "In a Band room" and [CHANGELOG.md](CHANGELOG.md).
 
 ## Changes in 0.6.1
 
