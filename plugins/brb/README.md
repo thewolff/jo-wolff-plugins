@@ -163,7 +163,9 @@ on it.
 **Refusals, each one line in the room:** no owner id set (the setup line above, with your
 `from-id`; also a `systemMessage`); a sender who is not listed; a word from another room; an
 envelope with no usable id or room (also a `systemMessage` and one `errors.log` line: Band's
-format changed); a word ending in `@word`. Messages from agents, question-box answers and
+format changed); a word ending in `@word`. A refusal changes nothing (no state file is written,
+not even the per-turn counters the Stop hook keeps) and shows nothing beyond its one line: no
+away instruction, no hold note, no held item, while away or not. Messages from agents, question-box answers and
 everything else that is not a word take the ordinary path: while away, the away instruction
 with brb's Band rules (see "The contract") rides along, and the hold stays.
 

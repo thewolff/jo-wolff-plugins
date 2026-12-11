@@ -19,8 +19,12 @@ All notable changes to brb are recorded here. The format follows
 - Honoured only from the hold's room: a hold started from Band, and the list its `back` writes,
   carry `room` (`away.json`, `checklist.json`). A Band word that would start, end, show, tick or
   clear is checked against both pins under the session lock and refused, changing nothing, when
-  a pin names another room. A `brb` while away is checked too: from another room it gets the one
-  refusal line, with no new-turn reset and no away instruction. Typed words and band panel presses never see a pin.
+  a pin names another room. A `brb` while away is checked too.
+- A refused Band word changes nothing and shows nothing: whatever refused it (no owner set, an
+  unlisted sender, a tagged word, an envelope with no usable id or room, another room), the output
+  is the one refusal line alone, with no away instruction, hold note, held item or digest, and no
+  state file is written, the new-turn reset included. An ordinary Band message while away still
+  carries the away instruction and Band's rules and is a new turn. Typed words and band panel presses never see a pin.
 - No Band output blocks. Each honoured word's text reaches the agent as context under a line
   telling it to reply with one `jam_reply_to_message` on the message; `back` keeps its
   `systemMessage`. While away a Band message also carries brb's Band rules (`BAND_AWAY_RULES`):
@@ -35,8 +39,9 @@ All notable changes to brb are recorded here. The format follows
   `brb lunch @name`, `back @name` and `pending @name` are refused the same way, while
   `brb @owner/agent` is a mention, removed, and starts a hold. An envelope with no usable message id or room id refuses the owner's word with a
   diagnostic, a `systemMessage` and one `errors.log` line.
-- Messages from agents, unlisted senders and question-box answers act on nothing; while away they
-  take the ordinary path and the hold stays.
+- Messages from agents, unlisted senders and question-box answers act on nothing. An unlisted
+  sender's brb word gets the refusal line alone (above); everything else from them takes the
+  ordinary path while away, and the hold stays.
 - `endHold` takes `{ locked }`, so a Band `back` checks the pins and ends the hold in one lock.
 - Tests against envelopes captured from a real Band session (`test/fixtures/band/`,
   `test/capture-band-fixtures.mjs`, run by hand); four scenarios (`prompt-band-*`); a manual

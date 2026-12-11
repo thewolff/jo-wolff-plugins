@@ -212,7 +212,7 @@ test("home, no list, owner brb clear: the no-open text with the reply line; no h
 
 // --- BRB-001: unauthorised senders
 
-test("another sender's pending and back while away: the hold stays, nothing held is shown, one not-owner line", () => {
+test("another sender's pending and back while away: the hold stays, nothing held is shown, the not-owner line alone", () => {
   const b = owned();
   try {
     say(b, "brb @x/y");
@@ -222,8 +222,7 @@ test("another sender's pending and back while away: the hold stays, nothing held
     for (const w of ["pending", "back"]) {
       const r = say(b, w, { from: OTHER });
       assert.deepEqual(files(b), before, w);
-      assert.ok(r.ctx.startsWith("brb: still away since"), w);
-      assert.ok(r.ctx.endsWith(`${BAND_AWAY_RULES}\n\n${BAND_NOT_OWNER_TEXT}`), w);
+      assert.equal(r.ctx, BAND_NOT_OWNER_TEXT, w);
       assert.ok(!r.stdout.includes("SECRET"), `${w}: no held text`);
       assert.equal(r.sys, undefined);
     }
@@ -231,7 +230,7 @@ test("another sender's pending and back while away: the hold stays, nothing held
     const p = sender(envelope("back"), null);
     const r = runHook(b, "user-prompt-submit", promptInput(b, p));
     assert.ok(readAway("s1", b.env));
-    assert.ok(r.json.hookSpecificOutput.additionalContext.endsWith(BAND_NOT_OWNER_TEXT));
+    assert.equal(r.json.hookSpecificOutput.additionalContext, BAND_NOT_OWNER_TEXT);
   } finally {
     b.release();
   }
@@ -267,8 +266,8 @@ test("no owner set: a Band brb is refused with the setup line naming the sender'
     typed(b, "brb");
     const back = say(b, "back");
     assert.ok(readAway("s1", b.env), "the hold stays");
-    assert.ok(back.ctx.startsWith("brb: still away since"));
-    assert.ok(back.ctx.includes(`${BAND_AWAY_RULES}\n\nbrb: a brb word came through Band, but no Band owner id is set`));
+    assert.ok(back.ctx.startsWith("brb: a brb word came through Band, but no Band owner id is set"), "the setup line alone");
+    assert.ok(!back.ctx.includes("While away:"));
   } finally {
     b.release();
   }
@@ -731,15 +730,14 @@ test("slashless tagged brb, back and pending at home: no hold, one line saying w
   }
 });
 
-test("slashless tagged brb, back and pending while away: the hold stays as it was; the away instruction, Band's rules and the tagged line", () => {
+test("slashless tagged brb, back and pending while away: the hold stays as it was; the tagged line alone", () => {
   const b = owned();
   try {
     say(b, "brb");
     const before = files(b);
     for (const w of ["brb @jdwolff85", "brb lunch @jdwolff85", "back @jdwolff85", "pending @jdwolff85"]) {
       const r = say(b, w);
-      assert.ok(r.ctx.startsWith("brb: still away since"), w);
-      assert.ok(r.ctx.endsWith(`${BAND_AWAY_RULES}\n\n${bandTaggedText(w)}`), w);
+      assert.equal(r.ctx, bandTaggedText(w), w);
       assert.equal(r.sys, undefined, w);
       assert.deepEqual(files(b), before, w);
     }
@@ -748,15 +746,14 @@ test("slashless tagged brb, back and pending while away: the hold stays as it wa
   }
 });
 
-test("tagged Band words while away: the away instruction, Band's rules and the tagged line; no already-away line", () => {
+test("tagged Band words while away: the tagged line alone; no already-away line, no away instruction", () => {
   const b = owned();
   try {
     say(b, "brb");
     const before = files(b);
     for (const w of ["brb clear @jdwolff85", "brb item 1 @2026-12-10T00:00:00.000Z#1", "brb done 1 @jdwolff85"]) {
       const r = say(b, w);
-      assert.ok(r.ctx.startsWith("brb: still away since"), w);
-      assert.ok(r.ctx.endsWith(`${BAND_AWAY_RULES}\n\n${bandTaggedText(w)}`), w);
+      assert.equal(r.ctx, bandTaggedText(w), w);
       assert.equal(r.sys, undefined, w);
       assert.deepEqual(files(b), before, w);
     }
@@ -872,8 +869,10 @@ test("room refusals from a hold with backstopped set and tool-less stops counted
     }
     assert.equal(readAway("s1", b.env).backstopped, true);
     assert.equal(readAway("s1", b.env).toolLessStops, 2);
-    // An unauthorised message is a new turn as before (A5): the counters reset.
+    // A refused word from another sender changes nothing either; an ordinary message is a new turn.
     say(b, "back", { from: OTHER });
+    assert.equal(readAway("s1", b.env).backstopped, true);
+    say(b, "thanks", { from: OTHER });
     assert.equal(readAway("s1", b.env).backstopped, false);
   } finally {
     b.release();
@@ -933,6 +932,89 @@ test("an oversized from-id with no owner set: the setup notice stays short", () 
     const r = runHook(b, "user-prompt-submit", promptInput(b, sender(envelope("brb"), "y".repeat(12_000))));
     assert.ok(r.json.hookSpecificOutput.additionalContext.length < 1_000);
     assert.ok(r.json.systemMessage.length < 1_000);
+  } finally {
+    b.release();
+  }
+});
+
+// --- Refused Band words while away change nothing and show nothing (round-4 review)
+
+/** Every file under the session's state directory, recursively, as path → bytes. */
+function snapshot(b) {
+  const root = b.stateDir("s1");
+  const out = {};
+  const walk = (dir) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const p = join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else out[p.slice(root.length)] = readFileSync(p, "utf8");
+    }
+  };
+  walk(root);
+  return out;
+}
+
+/** A Band hold pinned to room A with a note and one held item, its per-turn state nonzero. */
+function armedHold() {
+  const b = owned();
+  say(b, "brb SECRET-NOTE @x/y");
+  hold("s1", "SECRET-ITEM to decide", { env: b.env });
+  const a = readAway("s1", b.env);
+  a.backstopped = true;
+  a.toolLessStops = 2;
+  writeAway("s1", a, b.env);
+  return b;
+}
+
+const REFUSALS = [
+  { kind: "tagged back", send: (b) => say(b, "back @jdwolff85"), line: bandTaggedText("back @jdwolff85") },
+  { kind: "tagged brb clear", send: (b) => say(b, "brb clear @jdwolff85"), line: bandTaggedText("brb clear @jdwolff85") },
+  { kind: "no owner set", send: (b) => (bandOwners(b, []), say(b, "pending")), shout: true },
+  { kind: "sender not a listed owner", send: (b) => say(b, "back", { from: OTHER }), line: BAND_NOT_OWNER_TEXT },
+  { kind: "no usable room id", send: (b) => raw(b, room(envelope("back"), null)), line: bandBadEnvelopeText("room id"), shout: true },
+  { kind: "no usable message id", send: (b) => raw(b, messageId(envelope("back"), null)), line: bandBadEnvelopeText("message id"), shout: true },
+  { kind: "pending from another room", send: (b) => say(b, "pending", { roomId: ROOM_B }) },
+  { kind: "back from another room", send: (b) => say(b, "back", { roomId: ROOM_B }) },
+  { kind: "brb from another room", send: (b) => say(b, "brb", { roomId: ROOM_B }) },
+  { kind: "brb clear from another room", send: (b) => say(b, "brb clear", { roomId: ROOM_B }) },
+];
+
+/** A Band envelope spawned as is (one without a usable id or room); exit 0, no block. */
+function raw(b, prompt) {
+  const r = runHook(b, "user-prompt-submit", promptInput(b, prompt));
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.json?.decision, undefined);
+  return { ...r, ctx: r.json?.hookSpecificOutput?.additionalContext ?? "", sys: r.json?.systemMessage };
+}
+
+for (const { kind, send, line, shout } of REFUSALS) {
+  test(`refused while away (${kind}): every state file byte-identical; the refusal line alone, no away instruction, note or held item`, () => {
+    const b = armedHold();
+    try {
+      const before = snapshot(b);
+      const r = send(b);
+      assert.deepEqual(snapshot(b), before, "no state file written, the new-turn reset included");
+      assert.ok(r.ctx.length > 0, "a refusal line");
+      if (line) assert.equal(r.ctx, line);
+      if (!line) assert.ok(/^brb: /.test(r.ctx) && !r.ctx.includes("\n\n"), `one refusal paragraph: ${r.ctx}`);
+      for (const s of ["While away:", "brb: still away since", "SECRET-NOTE", "SECRET-ITEM", BAND_AWAY_RULES]) assert.ok(!r.ctx.includes(s) && !(r.sys ?? "").includes(s), `${kind}: shows ${s.slice(0, 40)}`);
+      assert.equal(r.sys === undefined, !shout, `${kind}: systemMessage only for the setup and envelope notices`);
+    } finally {
+      b.release();
+    }
+  });
+}
+
+test("an ordinary Band message while away keeps the away instruction, Band's rules and the new-turn reset", () => {
+  const b = armedHold();
+  try {
+    const r = say(b, "how is it going?");
+    assert.ok(r.ctx.startsWith("brb: still away since"));
+    assert.ok(r.ctx.includes("SECRET-NOTE"), "the away instruction carries the hold's own note");
+    assert.ok(r.ctx.endsWith(BAND_AWAY_RULES));
+    const a = readAway("s1", b.env);
+    assert.equal(a.backstopped, false);
+    assert.equal(a.toolLessStops, 0);
   } finally {
     b.release();
   }
