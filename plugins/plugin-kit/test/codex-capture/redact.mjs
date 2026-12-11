@@ -33,7 +33,7 @@ export function makeRedactor({ paths = [], secrets = [] } = {}) {
     .sort((x, y) => y[0].length - x[0].length);
   const lits = [...new Set(secrets.filter((s) => typeof s === "string" && s.length >= 8))].sort((x, y) => y.length - x.length);
   const text = (t) => {
-    let s = String(t);
+    let s = redactEmbedded(String(t));
     for (const lit of lits) s = s.split(lit).join("<redacted-secret>");
     for (const [a, b] of pairs) s = s.split(a).join(b);
     for (const [re, rep] of OPAQUE) s = s.replace(re, rep);
@@ -41,7 +41,14 @@ export function makeRedactor({ paths = [], secrets = [] } = {}) {
   };
   const value = (v, key = "") => {
     if (key && SENSITIVE_KEY.test(key) && v !== null && v !== undefined && v !== "") return "<redacted>";
-    if (typeof v === "string") return text(v);
+    if (typeof v === "string") {
+      // A string that is itself JSON (an MCP tool's text result) is redacted as structure.
+      const trimmed = v.trim();
+      if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+        try { return JSON.stringify(value(JSON.parse(trimmed))); } catch { /* not JSON; fall through */ }
+      }
+      return text(v);
+    }
     if (Array.isArray(v)) return v.map((x) => value(x));
     if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [text(k), value(x, k)]));
     return v;
@@ -56,6 +63,50 @@ export function makeRedactor({ paths = [], secrets = [] } = {}) {
     }).join("\n");
   };
   return { text, value, json };
+}
+
+/**
+ * Sensitive keys inside JSON that sits in a longer text (serialized, possibly escaped as \"key\"):
+ * each one's whole value, a string, number, literal or a nested object or list, becomes "<redacted>".
+ */
+export function redactEmbedded(s) {
+  const keyRe = /(\\*")([A-Za-z_][A-Za-z0-9_]*)\1\s*:\s*/g;
+  let out = "";
+  let last = 0;
+  for (let m = keyRe.exec(s); m; m = keyRe.exec(s)) {
+    if (!SENSITIVE_KEY.test(m[2])) continue;
+    const q = m[1];
+    const start = m.index + m[0].length;
+    const end = valueEnd(s, start, q);
+    if (end <= start) continue;
+    out += s.slice(last, start) + `${q}<redacted>${q}`;
+    last = end;
+    keyRe.lastIndex = end;
+  }
+  return out + s.slice(last);
+}
+
+/** The index just past the JSON value starting at `i`, where strings are delimited by `q`. */
+function valueEnd(s, i, q) {
+  if (s.startsWith(q, i)) {
+    for (let j = i + q.length; j < s.length; j++) {
+      if (s.startsWith(q, j) && s[j - 1] !== "\\") return j + q.length;
+    }
+    return s.length;
+  }
+  if (s[i] === "{" || s[i] === "[") {
+    let depth = 0;
+    let inStr = false;
+    for (let j = i; j < s.length; j++) {
+      if (s.startsWith(q, j) && (q.length > 1 || s[j - 1] !== "\\")) { inStr = !inStr; j += q.length - 1; continue; }
+      if (inStr) continue;
+      if (s[j] === "{" || s[j] === "[") depth++;
+      else if (s[j] === "}" || s[j] === "]") { depth--; if (depth === 0) return j + 1; }
+    }
+    return s.length;
+  }
+  const lit = /^(-?[0-9][0-9.eE+-]*|true|false|null)/.exec(s.slice(i));
+  return lit ? i + lit[0].length : i;
 }
 
 /** Every string leaf of a parsed auth.json (or any JSON) at least 8 characters long. */

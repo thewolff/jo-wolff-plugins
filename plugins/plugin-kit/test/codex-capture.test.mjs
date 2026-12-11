@@ -279,7 +279,7 @@ test("outputs (second capture, item 2): additionalContext is judged from the rol
   const records = [rec("outputs", "SessionStart", { responded: { id: "ss-ctx" } }), rec("outputs", "UserPromptSubmit", { responded: { id: "ups-ctx" } }), rec("outputs", "PostToolUse", { responded: { id: "post-ctx" } }), stop];
   const transcript = [dev("PROBE-SS-4471"), other("PROBE-UPS-5183")].join("\n");
   const items = analyze({ records, sessions, transcriptOf: (r) => (r === stop ? transcript : null), fixture: (f) => (f === "outputs-stop" ? "records/outputs/018-Stop.json" : f) });
-  assert.match(byId(items, "output.SessionStart.additionalContext").result, /^applied: yes \(developer message, line 1 of records\/outputs\/018-Stop\.transcript\.jsonl: /);
+  assert.match(byId(items, "output.SessionStart.additionalContext").result, /^applied: yes \(developer message content, line 1 of records\/outputs\/018-Stop\.transcript\.jsonl: /);
   assert.match(byId(items, "output.UserPromptSubmit.additionalContext").result, /^unknown/);
   assert.match(byId(items, "output.PostToolUse.additionalContext").result, /^applied: no/);
 });
@@ -293,4 +293,46 @@ test("redact (second capture): every kind of account data the first run leaked i
   const out = r.json(line);
   for (const leak of ["used_percent", "window_minutes", "resets_at", "has_credits", "\"42\"", "example-plan", "user-Qm7tWz2KcR9dLx4NbV8sHp3J", "acct-1", "gAAAAAB", "/Users/so"]) assert.equal(out.includes(leak), false, `${leak} survived: ${out}`);
   assert.equal(out.includes("total_token_usage"), true, "Codex's own token counts are kept");
+});
+
+// --- Follow-up review, cycle 1 (manager ruling): four controls ---------------------------------
+
+test("follow-up 1: renderCoverage redacts every cell, so a quoted line cannot carry an email or home path into coverage.md", async () => {
+  const { renderCoverage } = await import("./codex-capture/analyze.mjs");
+  const items = [{ id: "output.SessionStart.additionalContext", what: "w", status: "observed", result: 'applied: yes (developer message: {"text":"PROBE-SS-1 someone@realmail.test"})', evidence: ["records/x.json"] }];
+  const md = renderCoverage(items, { version: "codex-cli 0.175.0", redact: makeRedactor().text });
+  assert.equal(md.includes("someone@realmail.test"), false, md);
+  assert.equal(md.includes("PROBE-SS-1"), true);
+});
+
+test("follow-up 2: account fields inside serialized JSON text (an MCP result) are redacted, plain and escaped", () => {
+  const r = makeRedactor();
+  const inner = JSON.stringify({ rate_limits: { credits: { balance: "4242" } }, plan_type: "synthetic-plan", keep: "ok" });
+  const msg = JSON.stringify({ result: { content: [{ type: "text", text: inner }, { type: "text", text: `prefix ${inner} suffix` }] } });
+  const out = r.json(msg);
+  for (const leak of ["4242", "synthetic-plan"]) assert.equal(out.includes(leak), false, `${leak} survived: ${out}`);
+  assert.equal(out.includes("ok"), true);
+  const escaped = r.text('log: {\\"plan_type\\":\\"synthetic-plan\\",\\"rate_limits\\":{\\"credits\\":{\\"balance\\":\\"4242\\"}},\\"keep\\":1}');
+  for (const leak of ["4242", "synthetic-plan"]) assert.equal(escaped.includes(leak), false, `${leak} survived escaped: ${escaped}`);
+});
+
+test("follow-up 3: a nonce only in a message's metadata is not 'applied'; one in its content is", () => {
+  const sessions = [{ name: "outputs", code: 0, last: "done", hookLines: [] }];
+  const stop = rec("outputs", "Stop", { file: "s" });
+  const meta = JSON.stringify({ type: "response_item", payload: { type: "message", role: "developer", content: [{ type: "input_text", text: "unrelated" }], internal_chat_message_metadata_passthrough: { note: "PROBE-SS-4471" } } });
+  const records = [rec("outputs", "SessionStart", { responded: { id: "ss-ctx" } }), stop];
+  const res = (t) => byId(analyze({ records, sessions, transcriptOf: (r) => (r === stop ? t : null) }), "output.SessionStart.additionalContext").result;
+  assert.match(res(meta), /^unknown/);
+  const content = JSON.stringify({ type: "response_item", payload: { type: "message", role: "developer", content: [{ type: "input_text", text: "PROBE-SS-4471" }] } });
+  assert.match(res(content), /^applied: yes/);
+});
+
+test("follow-up 4: an empty transcript from a failed session is unknown, never 'not applied'", () => {
+  const stop = rec("outputs", "Stop", { file: "s" });
+  const records = [rec("outputs", "SessionStart", { responded: { id: "ss-ctx" } }), stop];
+  const failed = [{ name: "outputs", code: 1, last: "", hookLines: [] }];
+  assert.match(byId(analyze({ records, sessions: failed, transcriptOf: (r) => (r === stop ? "" : null) }), "output.SessionStart.additionalContext").result, /^unknown/);
+  const ok = [{ name: "outputs", code: 0, last: "done", hookLines: [] }];
+  const withMsgs = JSON.stringify({ type: "response_item", payload: { type: "message", role: "developer", content: [{ type: "input_text", text: "other" }] } });
+  assert.match(byId(analyze({ records, sessions: ok, transcriptOf: (r) => (r === stop ? withMsgs : null) }), "output.SessionStart.additionalContext").result, /^applied: no/);
 });

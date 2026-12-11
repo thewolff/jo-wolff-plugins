@@ -225,6 +225,7 @@ export function analyze({ records: rs, sessions, mcpCalls = [], transcriptOf = (
   const ctxIn = (session, token) => {
     const copy = all((r) => r.session === session && transcriptOf(r) !== null).at(-1);
     if (!copy) return { state: "unknown", why: "no transcript copy for this session" };
+    if (!String(transcriptOf(copy)).trim() && !sessionOk(sess(session))) return { state: "unknown", why: "the session did not complete and its transcript copy is empty" };
     const where = `${fixture(copy.file).replace(/\.json$/, ".transcript.jsonl")}`;
     let elsewhere = 0;
     const lines = String(transcriptOf(copy)).split("\n");
@@ -232,10 +233,16 @@ export function analyze({ records: rs, sessions, mcpCalls = [], transcriptOf = (
       if (!lines[i].includes(token)) continue;
       let o; try { o = JSON.parse(lines[i]); } catch { elsewhere = i + 1; continue; }
       const p = o.payload ?? o;
-      if (p.type === "message" && ["developer", "system", "user"].includes(p.role)) return { state: "yes", why: `${p.role} message, line ${i + 1} of ${where}: ${lines[i].slice(0, 160)}` };
+      // Only the message's content counts: a token in its metadata never reached the model.
+      const content = Array.isArray(p.content) ? p.content.map((c) => (typeof c?.text === "string" ? c.text : "")).join("\n") : typeof p.content === "string" ? p.content : "";
+      if (p.type === "message" && ["developer", "system", "user"].includes(p.role) && content.includes(token)) return { state: "yes", why: `${p.role} message content, line ${i + 1} of ${where}: ${lines[i].slice(0, 160)}` };
       elsewhere = i + 1;
     }
-    return elsewhere ? { state: "unknown", why: `the token appears only outside a message item, line ${elsewhere} of ${where}` } : { state: "no", why: `the token is nowhere in ${where}` };
+    if (elsewhere) return { state: "unknown", why: `the token appears only outside a message's content, line ${elsewhere} of ${where}` };
+    // Absence proves "not applied" only for a session that completed; a failed one may simply have
+    // stopped before the injection or the record.
+    if (!sessionOk(sess(session))) return { state: "unknown", why: `the session did not complete, so the token's absence from ${where} proves nothing` };
+    return { state: "no", why: `the token is nowhere in ${where}` };
   };
   const ctxCase = (id, session, responseId, event, token) => {
     const fired = rs.filter((r) => r.responded?.id === responseId);
@@ -269,4 +276,20 @@ export function analyze({ records: rs, sessions, mcpCalls = [], transcriptOf = (
     items.push({ id, what, status: "not captured", result: "not captured: exec cannot run slash commands; owed to the skills and agents live checks (plan U4, U7) or Jo by hand", evidence: [] });
   }
   return items;
+}
+
+/**
+ * coverage.md, every cell passed through `redact`: a result may quote a transcript line, and
+ * anything quoted is subject to the same redaction as the fixtures it came from.
+ */
+export function renderCoverage(items, { version = "", redact = (t) => t, date = new Date().toISOString() } = {}) {
+  const cell = (v) => redact(String(v)).replace(/\|/g, "\\|").replace(/\n/g, " ");
+  return redact([
+    "# Codex 0.175.0 capture coverage", "",
+    `Captured ${date} by plugins/plugin-kit/test/codex-capture/capture.mjs (${version}).`, "",
+    "`observed`: the trigger happened and `result` is the finding (`yes`, `no`, `applied: …`, `failed …`); a `no` is a result, not a gap. `missing`: the trigger never happened or the session gave nothing to judge by; `result` says which. Rerun for those.", "",
+    "The main turn calls both the probe echo server (which saves each request exactly as Codex sent it) and ctx. Only a ctx call record counts for the transcript item; the probe call is recorded as the MCP record shape alone. `not captured`: this capture cannot reach the item at all; the result says where it is owed.", "",
+    "| item | what | status | result | evidence |", "|---|---|---|---|---|",
+    ...items.map((i) => `| ${i.id} | ${cell(i.what)} | ${i.status} | ${cell(i.result)} | ${cell([i.evidence].flat().join("; ")).slice(0, 300)} |`), "",
+  ].join("\n"));
 }

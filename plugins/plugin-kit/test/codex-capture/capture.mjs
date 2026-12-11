@@ -37,7 +37,7 @@ import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, re
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { analyze } from "./analyze.mjs";
+import { analyze, renderCoverage } from "./analyze.mjs";
 import { containsDigest, digestsOf, filesContaining, keepExecLines, makeRedactor, scrubSecrets, secretLeaves } from "./redact.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -246,7 +246,8 @@ function writeFixtures(stage) {
   const secrets = loginSecrets();
   const r = makeRedactor({ secrets, paths: [[root, "<capture>"], [home, "<codex-home>"], [dirname(home), "<capture-root>"], [homedir(), "/Users/example"]] });
   const files = {};
-  const w = (rel, text) => { files[rel] = text; mkdirSync(dirname(join(stage, rel)), { recursive: true }); writeFileSync(join(stage, rel), text); };
+  // Every file the capture writes goes through the redactor once more, whatever produced it.
+  const w = (rel, raw) => { const text = r.text(raw); files[rel] = text; mkdirSync(dirname(join(stage, rel)), { recursive: true }); writeFileSync(join(stage, rel), text); };
   const rs = records();
   const names = new Map();
   const counts = {};
@@ -284,20 +285,12 @@ function writeFixtures(stage) {
   let ctxSetupError = "ctx setup did not run";
   try { ctxSetupError = JSON.parse(readFileSync(join(root, "ctx-setup.json"), "utf8")).error; } catch { /* stays as above */ }
   const items = analyze({ records: rs, sessions, mcpCalls, transcriptOf, promptInput: piText, fixture: (f) => names.get(f) ?? f, ctxSetupError });
-  const cell = (v) => String(v).replace(/\|/g, "\\|").replace(/\n/g, " ");
-  w("coverage.md", [
-    "# Codex 0.175.0 capture coverage", "",
-    `Captured ${new Date().toISOString()} by plugins/plugin-kit/test/codex-capture/capture.mjs (${version}).`, "",
-    "`observed`: the trigger happened and `result` is the finding (`yes`, `no`, `applied: …`, `failed …`); a `no` is a result, not a gap. `missing`: the trigger never happened or the session gave nothing to judge by; `result` says which. Rerun for those.", "",
-    "The main turn calls both the probe echo server (which saves each request exactly as Codex sent it) and ctx. Only a ctx call record counts for the transcript item; the probe call is recorded as the MCP record shape alone. `not captured`: this capture cannot reach the item at all; the result says where it is owed.", "",
-    "| item | what | status | result | evidence |", "|---|---|---|---|---|",
-    ...items.map((i) => `| ${i.id} | ${cell(i.what)} | ${i.status} | ${cell(i.result)} | ${cell([i.evidence].flat().join("; ")).slice(0, 300)} |`), "",
-  ].join("\n"));
+  w("coverage.md", renderCoverage(items, { version, redact: r.text }));
 
   // Leak checks: the login's own values and the home path must appear in no fixture.
   const leaked = filesContaining(files, [...secrets, homedir()]);
   if (leaked.length) die(1, `a fixture still holds the login's values or the home path: ${leaked.join(", ")}; nothing was published`);
-  return items;
+  return { items, redact: r.text };
 }
 
 // --- Main ------------------------------------------------------------------------------------
@@ -370,13 +363,14 @@ else if (cmd === "finalize") {
   captureAll();
   const stage = join(root, "fixtures-staging");
   if (existsSync(stage)) die(1, `${stage} exists from an earlier run; this capture writes a fresh one`);
-  const items = writeFixtures(stage);
+  const { items, redact } = writeFixtures(stage);
   if (occupied()) die(2, `${out} gained files during the run; the fixtures stay in ${stage}`);
   // Entry by entry into the (absent or empty) folder; an entry that already exists stops the copy.
   mkdirSync(out, { recursive: true });
   for (const e of readdirSync(stage)) cpSync(join(stage, e), join(out, e), { recursive: true, errorOnExist: true, force: false });
   const width = Math.max(...items.map((x) => x.id.length));
-  for (const x of items) console.log(`${x.status.padEnd(8)} ${x.id.padEnd(width)}  ${x.result}`);
+  // The table goes to the runner's log too, so it is redacted like the files.
+  for (const x of items) console.log(redact(`${x.status.padEnd(8)} ${x.id.padEnd(width)}  ${x.result}`));
   const missing = items.filter((x) => x.status === "missing");
   console.log(`\n${items.length} items: ${items.length - missing.length} observed, ${missing.length} missing. Fixtures: ${out}`);
   process.exit(missing.length ? 3 : 0);
