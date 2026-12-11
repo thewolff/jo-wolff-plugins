@@ -583,8 +583,25 @@ test("a hold start with no orphan touches no archive; a failed archive move fail
     assert.equal(readAway("s1", c.env), null, "no hold started");
     assert.match(c.read(join(c.stateDir("s1"), "digest.md")), /SECRET-A/, "the digest is still in place");
     assert.match(c.read(c.errorsLog), /UserPromptSubmit/);
+    const digest = join(c.stateDir("s1"), "digest.md");
+    assert.ok(r.json.systemMessage.includes(digest), `the diagnostic names the stranded digest: ${r.json.systemMessage}`);
+    assert.ok(c.read(c.errorsLog).includes(digest), "errors.log names it too");
   } finally {
     c.release();
+  }
+  const d = owned();
+  try {
+    typed(d, "brb");
+    hold("s1", "SECRET-T", { env: d.env });
+    rmSync(join(d.stateDir("s1"), "away.json"));
+    writeFileSync(join(d.stateDir("s1"), "archive"), "not a directory");
+    const r = typed(d, "brb");
+    assert.equal(r.json?.decision, undefined, "a typed brb whose archive fails does not block either");
+    assert.ok(r.json.systemMessage.includes(join(d.stateDir("s1"), "digest.md")), r.json.systemMessage);
+    assert.equal(readAway("s1", d.env), null);
+    assert.match(d.read(join(d.stateDir("s1"), "digest.md")), /SECRET-T/);
+  } finally {
+    d.release();
   }
 });
 
