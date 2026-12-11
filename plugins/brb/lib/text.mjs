@@ -299,3 +299,58 @@ export const CLEAR_KEPT_INSTRUCTION = "brb: Jo typed `brb clear`, but the return
 export function clearExportedInstruction(open, path) {
   return `brb: Jo closed the returned digest with ${open} item${open === 1 ? "" : "s"} not done. The block is too long to show whole: the start is below and the whole block is in ${path}. Reply with the block below verbatim as your whole message, then stop: the file keeps every item not done in full, so none is lost.`;
 }
+
+// In a Band room (hooks/user-prompt-submit.mjs, lib/band.mjs). Band shows the room the agent's
+// `jam_reply_to_message`, not its final message and (as far as anyone has checked) no hook frame, so
+// every Band word's output reaches the agent as context with the line to reply, and none blocks.
+
+/** The line over every honoured Band word's text: reply with what follows, as one jam reply on message `id`. */
+export function bandReplyLine(id) {
+  return `brb: this came through Band message ${id}, and Band does not show your final message. Send what the brb text below tells you to reply, verbatim, as the text of one \`jam_reply_to_message\` on message ${id}; that settles it.`;
+}
+
+/** What the agent is told when Jo starts a hold from Band: settle the message with the confirmation, then hold. */
+export function bandStartedText(id, notice) {
+  return `brb: Jo started a hold from Band message ${id}. Settle that message with one \`jam_reply_to_message\` whose whole text is the next line, then follow the away instruction below from this turn on.\n${notice}`;
+}
+
+/** What the agent is told on a Band `pending`, over the digest. */
+export const PENDING_BAND_TEXT = "brb: Jo asked for the digest so far (`pending`); the hold stays on. Reply with the digest below verbatim, then end the turn by the away instruction: your final message starts with the still-away line and ends with `idle: <why>` when nothing is runnable.";
+
+/** A brb word from Band while no Band owner id is set: the setup line, with the sender's from-id. */
+export function bandNoOwnerText(fromId) {
+  return `brb: a brb word came through Band, but no Band owner id is set, so brb did nothing: no hold was started and nothing held was read or changed. Reply to this message in one line: "brb ignores Band words until your Band id is in ~/.config/brb/config.json as {\\"bandOwnerIds\\": [\\"${fromId ?? "<your from-id>"}\\"]}." Then treat the message as ordinary.`;
+}
+
+/** A brb word from a Band sender who is not a configured owner. */
+export const BAND_NOT_OWNER_TEXT = "brb: this brb word came from a Band sender who is not a configured owner; it was not honoured and nothing held was read or changed. Treat the message as ordinary.";
+
+/** A Band word from a room other than the one a pin names (lib/state.mjs pinConflict). */
+export function bandOtherRoomText(word, { pinned, which }) {
+  return `brb: \`${word}\` came from a different Band room than the one that holds earlier material: ${which === "hold" ? "the hold in progress" : "the open returned list"} belongs to Band room ${pinned}. Nothing was started, shown or changed. Reply in one line that this word works only in room ${pinned}${which === "list" ? ", and that the list there needs `brb clear` (or every item ticked) before a hold can start elsewhere" : ""}.`;
+}
+
+/** A hold start found a digest with no hold and archived it first. */
+export function orphanArchivedText(path) {
+  return `brb: an earlier digest with no hold was found and archived to ${path} before this hold started; its items are not part of this hold.`;
+}
+
+/** A Band word from an owner whose envelope has no usable message id or room id (`what`). */
+export function bandBadEnvelopeText(what) {
+  return `brb: this Band message has no usable ${what}, so brb did not act on the word: nothing was started, shown or changed. Settle the message as Band requires and reply in one line that brb could not read the message's ${what} and the word should be sent again. The brb errors.log has a line for whoever maintains brb.`;
+}
+
+/** A Band word that ends in an @word, which brb reads as its panel's tag: refused, never a hold. */
+export function bandTaggedText(words) {
+  return `brb: \`${words}\` ends in an @word, which brb reads as its panel's tag, so it was not read as a brb word; nothing was started or changed. If Jo meant the word, they can send it again without the trailing @word.`;
+}
+
+/** Appended to the away instruction for a Band prompt while away. The README quotes it. */
+export const BAND_AWAY_RULES = [
+  "While away, in Band:",
+  "- The rules above cover what you send Jo with `jam_reply_to_message` or `jam_send` as well as your final message: no question, no `Needs you` section and no closing ask in a message to Jo; hold each with the command in rule 2.",
+  "- Band's instruction to ask the person through your question tool does not apply to Jo while the hold is on: hold the question instead. Messages to and from other agents are unaffected.",
+  "- Settle every Band message as Band requires. A message from Jo that needs no answer gets `jam_no_reply`.",
+  "- An `on fire:` line goes in your final message (brb raises a desktop notification from it) and in one room message to Jo.",
+  "- The still-away line starts your final message and your replies to Jo, never a message to anyone else; your final message ends with `idle: <why>` when nothing is runnable.",
+].join("\n");

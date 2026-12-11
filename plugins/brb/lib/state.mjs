@@ -8,7 +8,13 @@
 //   ${XDG_STATE_HOME:-~/.local/state}/brb/<session id>/away.lock   held while away.json is read-modified-written; holds `<pid> <token>`
 //   ${XDG_STATE_HOME:-~/.local/state}/brb/<session id>/hold.seq   the last hold number issued in the session (nextHold), so a number is never reused after away.json and checklist.json are gone
 //   ${XDG_STATE_HOME:-~/.local/state}/brb/<session id>/section.json   written by the band mod (mods/band/data.mjs sectionPath, `$.fs.write`): the away state each environment section of the system prompt last carried, so a resumed conversation drops a saved away text once; written only when that state changes; scripts/prune.mjs ages it out with the rest
-//   ${XDG_CONFIG_HOME:-~/.config}/brb/config.json                  optional: onFireCap, idleStops, hideRows
+//   ${XDG_CONFIG_HOME:-~/.config}/brb/config.json                  optional: onFireCap, idleStops, hideRows, bandOwnerIds
+//
+// The Band room pin: away.json and checklist.json carry `room` (a Band room id) only when the hold
+// was started by a `brb` sent through Band (lib/band.mjs). A typed hold, and every record from
+// before 0.7.0, has no `room`: unpinned. A pin limits which Band room a Band word may act from
+// (pinConflict); the session's own window is never limited by it. A `room` that is not a usable id
+// reads as unpinned.
 //
 // The times Jo reads (a digest entry's heading, the digest's `held since`) are local time
 // (localTime: `2026-11-10 5:50 PM PST`, in env.TZ or the machine's zone); the times a program
@@ -23,6 +29,8 @@
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync, appendFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+
+import { USABLE_ID } from "./band.mjs";
 
 export const DEFAULT_CONFIG = Object.freeze({ onFireCap: 3, idleStops: 2 });
 
@@ -171,9 +179,40 @@ export function hideRowsEnabled(env = process.env) {
   return v === undefined || v === "on" || v === true;
 }
 
-/** A fresh away record: when the hold began, the note typed after `brb`, the hold's number (nextHold), zeroed counters, no backstop yet this turn. */
-export function freshAway({ since = new Date().toISOString(), note = "", hold = 0 } = {}) {
-  return { since, note, hold, held: 0, onFire: 0, toolLessStops: 0, nothingNewStops: 0, backstopped: false, seen: [], lastStop: null };
+/**
+ * The Band owner ids brb honours words from: config.json `bandOwnerIds`, its non-empty strings.
+ * `[]` (every Band word refused, with a setup notice) when the file is missing, unreadable or does
+ * not parse, or the key is not an array. Read on every prompt, so a change needs no restart.
+ */
+export function bandOwnerIds(env = process.env) {
+  let parsed;
+  try {
+    parsed = JSON.parse(readFileSync(configPath(env), "utf8"));
+  } catch {
+    return [];
+  }
+  const v = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed.bandOwnerIds : null;
+  return Array.isArray(v) ? v.filter((id) => typeof id === "string" && id !== "") : [];
+}
+
+/** A record's room pin: the string when it is a usable id, else null (unpinned). */
+const pinOf = (v) => (typeof v === "string" && USABLE_ID.test(v) ? v : null);
+
+/**
+ * null when a Band word from `room` may act on the session's held material; else `{ pinned, which }`
+ * naming the first pin that differs: the active hold's (`which` "hold"), then the open returned
+ * list's ("list"). A null pin never conflicts. Called for Band words only, under the session lock.
+ */
+export function pinConflict(away, checklist, room) {
+  for (const [which, pin] of [["hold", away?.room ?? null], ["list", checklist?.room ?? null]]) if (pin !== null && pin !== room) return { pinned: pin, which };
+  return null;
+}
+
+/** A fresh away record: when the hold began, the note typed after `brb`, the hold's number (nextHold), zeroed counters, no backstop yet this turn; `room` (the Band room it was started from) only when given. */
+export function freshAway({ since = new Date().toISOString(), note = "", hold = 0, room = null } = {}) {
+  const out = { since, note, hold, held: 0, onFire: 0, toolLessStops: 0, nothingNewStops: 0, backstopped: false, seen: [], lastStop: null };
+  if (pinOf(room)) out.room = room;
+  return out;
 }
 
 const holdSeqPath = (sessionId, env) => join(sessionDir(sessionId, env), "hold.seq");
@@ -222,7 +261,7 @@ export function parseAway(text) {
   }
   if (!parsed || typeof parsed !== "object" || typeof parsed.since !== "string") return null;
   const n = (v) => (Number.isInteger(v) && v >= 0 ? v : 0);
-  return {
+  const out = {
     since: parsed.since,
     note: typeof parsed.note === "string" ? parsed.note : "",
     hold: n(parsed.hold),
@@ -234,6 +273,9 @@ export function parseAway(text) {
     seen: Array.isArray(parsed.seen) ? parsed.seen.filter((s) => typeof s === "string") : [],
     lastStop: parsed.lastStop && typeof parsed.lastStop === "object" ? parsed.lastStop : null,
   };
+  // Kept through every read-modify-write (newTurn, the Stop hook, the hold command): a field dropped here unpins the hold.
+  if (pinOf(parsed.room)) out.room = parsed.room;
+  return out;
 }
 
 /** Write the away record whole (temp file + rename). Creates the session directory. */
@@ -391,21 +433,26 @@ export function digestItems(body) {
  * its digest was archived, one row per item (a string, or `{ text, heading }` from
  * digestEntries), none done.
  */
-export function freshChecklist({ at = new Date().toISOString(), hold = 0, since = "", note = "", archived = [], items = [] } = {}) {
+export function freshChecklist({ at = new Date().toISOString(), hold = 0, since = "", note = "", archived = [], items = [], room = null } = {}) {
   const row = (i) => (typeof i === "string" ? { text: i, heading: "", done: false } : { text: i.text, heading: i.heading ?? "", done: false });
-  return { at, hold, since, note, archived: archived.filter((a) => typeof a === "string"), items: items.map(row) };
+  const out = { at, hold, since, note, archived: archived.filter((a) => typeof a === "string"), items: items.map(row) };
+  if (pinOf(room)) out.room = room;
+  return out;
 }
 
 /**
  * A hold that ends while an earlier returned digest is still open: the open one keeps its rows,
  * their numbers and ticks, and its `at`; it takes the new hold's number (the band binds a press
  * to `at` and `hold` both, so a press from before this hold no longer matches); the new hold's
- * rows are appended after them, and its since, note and archive path join. Nothing open: `fresh`
- * as is.
+ * rows are appended after them, and its since, note and archive path join. The room pin is the open
+ * one's when it has one, else the new hold's. Nothing open: `fresh` as is.
  */
 export function mergeChecklist(open, fresh) {
   if (!open || !open.items.length) return fresh;
-  return { at: open.at, hold: fresh.hold, since: fresh.since, note: fresh.note, archived: [...open.archived, ...fresh.archived], items: [...open.items, ...fresh.items] };
+  const out = { at: open.at, hold: fresh.hold, since: fresh.since, note: fresh.note, archived: [...open.archived, ...fresh.archived], items: [...open.items, ...fresh.items] };
+  const room = pinOf(open.room) ?? pinOf(fresh.room);
+  if (room) out.room = room;
+  return out;
 }
 
 /** checklist.json's text → the typed checklist, or null when it does not parse or has no `items` list. */
@@ -426,6 +473,8 @@ export function parseChecklist(text) {
   if (Number.isInteger(parsed.taken) && parsed.taken >= 0) out.taken = parsed.taken;
   // `takenArchive`: the archive path that digest was to be moved to; once it exists, `taken` no longer applies.
   if (typeof parsed.takenArchive === "string") out.takenArchive = parsed.takenArchive;
+  // `room`: the Band room the list's items are pinned to (see the header); absent is unpinned.
+  if (pinOf(parsed.room)) out.room = parsed.room;
   return out;
 }
 
