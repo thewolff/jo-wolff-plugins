@@ -144,7 +144,7 @@ unsettled. Instead the agent is told to send the word's output as one `jam_reply
 | You send in the room | What happens | What the room shows (the agent's reply) |
 |---|---|---|
 | `brb` or `brb <note>` | the hold begins, pinned to this room | the confirmation line |
-| `brb` while away | nothing changes | `brb: still away since … N held …` |
+| `brb` while away | nothing changes (from another room than the hold's: refused, see Rooms) | `brb: still away since … N held …` |
 | `pending` while away | nothing changes; the agent also gets the away instruction and Band's rules, so it keeps holding | the digest so far (cut sooner than a typed `pending`'s, to fit beside them; the cut names the full digest's path) |
 | `back` while away | the hold ends as when typed; the list is pinned to the hold's room | the numbered list |
 | `3`, `done 3`, `brb clear` (list open) | as when typed | the item, the tick line, or the clear block |
@@ -153,7 +153,8 @@ unsettled. Instead the agent is told to send the word's output as one `jam_reply
 **Rooms.** A hold started from Band, and the list its `back` writes, are pinned to that room
 (`room` in `away.json` and `checklist.json`). A Band word from any other room that would start,
 end, show, tick or clear is refused with one line naming the room it belongs to, and nothing
-changes. A Band `brb` while a list pinned to another room is open is refused until that list
+changes. That includes a `brb` while away: from another room it is refused the same way and
+does not re-arm the hold or show its away instruction. A Band `brb` while a list pinned to another room is open is refused until that list
 is cleared there or locally. The session's own window is never limited by a pin: a word typed
 there, or pressed on the band, acts as in 0.6.1, and a typed `back` of a pinned hold keeps the
 list pinned. A typed hold is unpinned; a Band word from any room the owner sends from may act

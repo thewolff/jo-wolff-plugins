@@ -285,11 +285,15 @@ test("no owner set: a Band brb is refused with the setup line naming the sender'
 
 // --- BRB-004: the room guard (Band words only)
 
-test("a pinned hold: pending and back from another room are refused naming the room; brb from it is the exempt already-away line", () => {
+test("a pinned hold: pending, back and brb from another room are refused naming the room", () => {
   const b = owned();
   try {
-    say(b, "brb @x/y");
+    say(b, "brb lunch-NOTE @x/y");
     hold("s1", "SECRET-A", { env: b.env });
+    const armed = readAway("s1", b.env);
+    armed.backstopped = true;
+    armed.toolLessStops = 2;
+    writeAway("s1", armed, b.env); // so a new-turn reset would change away.json
     const before = files(b);
     for (const w of ["pending", "back"]) {
       const r = say(b, w, { roomId: ROOM_B });
@@ -297,9 +301,43 @@ test("a pinned hold: pending and back from another room are refused naming the r
       assert.ok(r.ctx.includes(`the hold in progress belongs to Band room ${ROOM_A}`), r.ctx.slice(-500));
       assert.ok(!r.stdout.includes("SECRET-A"), w);
     }
-    const again = say(b, "brb", { roomId: ROOM_B });
-    assert.match(again.sys, /^brb: still away since/);
+    const away = join(b.stateDir("s1"), "away.json");
+    const raw = b.read(away);
+    for (const w of ["brb", "brb dinner"]) {
+      const again = say(b, w, { roomId: ROOM_B });
+      assert.equal(b.read(away), raw, `${w}: away.json byte-identical, no new-turn reset`);
+      assert.deepEqual(files(b), before, w);
+      assert.equal(again.sys, undefined, `${w}: no already-away line`);
+      assert.ok(again.ctx.includes(`the hold in progress belongs to Band room ${ROOM_A}`), again.ctx);
+      assert.ok(!again.ctx.includes("brb: still away since") && !again.ctx.includes("While away:"), `${w}: no away instruction`);
+      assert.ok(!again.ctx.includes("lunch-NOTE") && !again.ctx.includes("SECRET-A"), `${w}: no hold note, nothing held`);
+    }
+  } finally {
+    b.release();
+  }
+});
+
+test("a pinned hold: brb from its own room, and a typed brb, still re-arm with the already-away line", () => {
+  const b = owned();
+  try {
+    say(b, "brb @x/y");
+    const away = join(b.stateDir("s1"), "away.json");
+    const a = readAway("s1", b.env);
+    a.backstopped = true;
+    a.toolLessStops = 2;
+    writeAway("s1", a, b.env);
+    const same = say(b, "brb", { roomId: ROOM_A });
+    assert.match(same.sys, /^brb: still away since/);
+    assert.ok(same.ctx.includes("While away:\n1."));
+    assert.equal(readAway("s1", b.env).backstopped, false, "same room: the new-turn reset ran");
+    const again = readAway("s1", b.env);
+    again.toolLessStops = 1;
+    writeAway("s1", again, b.env);
+    const t = typed(b, "brb");
+    assert.match(t.json.systemMessage, /^brb: still away since/, "typed words are never room-checked");
+    assert.equal(readAway("s1", b.env).toolLessStops, 0);
     assert.equal(readAway("s1", b.env).room, ROOM_A, "the pin stays");
+    assert.ok(b.read(away));
   } finally {
     b.release();
   }
