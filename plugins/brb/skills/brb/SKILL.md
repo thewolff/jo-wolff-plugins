@@ -103,7 +103,8 @@ and opens the items one at a time).
 - **A refusal notice arrives instead** (`brb: a brb word came through Band, but no Band owner id
   is set …`, `… not a configured owner …`, `… came from a different Band room …`, `… has no usable
   …`, or `… ends in an @word …`): reply with the one line it gives and change nothing; brb did
-  not act on the word.
+  not act on the word. The notice comes alone, without the away instruction; if a hold is on, it
+  still is, and the rules you already have still apply.
 - The person is not away (no `brb` was typed): this skill does not apply; ask as usual.
 
 The scenario that proves the hook's first outcome is `evals/prompt-brb.scenario.json`; the

@@ -77,10 +77,11 @@
 // @word (the band panel's tag: refused, never a hold). A word that acts (a `brb` while away included) is checked, under the
 // session lock that guards its work, against the room pins (lib/state.mjs pinConflict): the
 // active hold's and the open returned list's. A pin naming another room refuses it and nothing
-// is written. A Band `brb` pins its hold to the envelope's room. A refused or unauthorised word,
-// and every other Band message, takes the "anything else" path, with brb's Band rules appended
-// while away and one line saying why when the word was refused (also a systemMessage when no owner
-// is set or the envelope has no usable id or room; that last one is logged). No Band output
+// is written. A Band `brb` pins its hold to the envelope's room. A refused word (unauthorised,
+// tagged, an unusable envelope, another room) changes nothing and shows nothing: its one line
+// alone (also a systemMessage when no owner is set or the envelope has no usable id or room; that
+// last one is logged), no state read for it, no new-turn reset, no away instruction. Every other
+// Band message takes the "anything else" path, with brb's Band rules appended while away. No Band output
 // blocks: a blocked prompt starts no turn, so the room message would stay unsettled. Each honoured
 // word's text reaches the agent as context under lib/text.mjs bandReplyLine (reply with it in one
 // `jam_reply_to_message`). Prompts that are not Band envelopes never see a pin: the session's own
@@ -199,25 +200,22 @@ function classifyBand(band, env) {
 }
 
 /**
- * A Band prompt not acted on as a word (unauthorised, refused, or not a word): while away the away
- * instruction, brb's Band rules and `note` (and the new-turn reset: the caller holds the session
- * lock); at home `note` alone, or nothing. `shout` sends `note` to Jo as a systemMessage too.
+ * An ordinary Band message (not a brb word): while away the away instruction and brb's Band rules,
+ * and the new-turn reset (the caller holds the session lock); at home nothing.
  */
-function bandAside(sessionId, away, note, shout, env, at) {
-  const loud = note && shout ? { systemMessage: note } : {};
-  if (away) {
-    newTurn(sessionId, away, env);
-    return { ...loud, ...context([awayInstruction(away, holdCommand(sessionId), at), BAND_AWAY_RULES, ...(note ? [note] : [])].join("\n\n")) };
-  }
-  return note ? { ...loud, ...context(note) } : null;
+function bandAside(sessionId, away, env, at) {
+  if (!away) return null;
+  newTurn(sessionId, away, env);
+  return context([awayInstruction(away, holdCommand(sessionId), at), BAND_AWAY_RULES].join("\n\n"));
 }
 
 /**
- * A Band word refused because a pin names another room: `note` alone at home; while away the away
- * instruction, brb's Band rules and `note`. It changes nothing: no new-turn reset, no write.
+ * A refused Band word, whatever refused it (classifyBand, or a pin naming another room): `note`
+ * alone, also a systemMessage when `shout`. It changes nothing and shows nothing: no write, no
+ * new-turn reset, no away instruction (it carries the hold's note), no held item or digest.
  */
-function roomRefusal(sessionId, away, note, at) {
-  return context(away ? [awayInstruction(away, holdCommand(sessionId), at), BAND_AWAY_RULES, note].join("\n\n") : note);
+function refusal(note, shout = false) {
+  return { ...(shout ? { systemMessage: note } : {}), ...context(note) };
 }
 
 /** An honoured Band word's output with bandReplyLine over its context; anything else as is. */
@@ -237,7 +235,9 @@ export function handle(input, { env = process.env, now = () => new Date().toISOS
   const band = env.BRB_HARNESS === "omp" ? null : bandPrompt(input?.prompt);
   if (!band) return answer(sessionId, input?.prompt, null, input, env, now, afterSnapshot);
   const { text, note, shout } = classifyBand(band, env);
-  const out = answer(sessionId, text, { id: band.id, room: band.room, note, shout }, input, env, now, afterSnapshot);
+  // A refused word answers here, before any state is read or locked: it changes nothing.
+  if (note) return refusal(note, shout);
+  const out = answer(sessionId, text, { id: band.id, room: band.room }, input, env, now, afterSnapshot);
   // No Band output blocks: a blocked prompt starts no turn and the room message stays unsettled.
   if (out?.decision === "block") {
     const { decision, reason, hookSpecificOutput, ...rest } = out;
@@ -248,7 +248,7 @@ export function handle(input, { env = process.env, now = () => new Date().toISOS
 
 /**
  * The prompt's answer. `text`: what the word parsers read (the prompt; for a Band prompt the
- * owner's words, or null). `b`: null for an ordinary prompt, else `{ id, room, note, shout }`.
+ * owner's words, or null). `b`: null for an ordinary prompt, else `{ id, room }` (refusals never get here).
  * `afterSnapshot`: a test seam, called after the item-word path's unlocked checklist read.
  */
 function answer(sessionId, text, b, input, env, now, afterSnapshot) {
@@ -289,7 +289,7 @@ function answer(sessionId, text, b, input, env, now, afterSnapshot) {
     const work = () => {
       if (readAway(sessionId, env)) return undefined;
       const conflict = b ? pinConflict(null, readChecklist(sessionId, env), b.room) : null;
-      if (conflict) return { refused: roomRefusal(sessionId, null, bandOtherRoomText(text, conflict), now()) };
+      if (conflict) return { refused: refusal(bandOtherRoomText(text, conflict)) };
       return workReturned(sessionId, pick, env, { locked: true });
     };
     const out = listed || b ? withAwayLock(sessionId, env, work) : readAway(sessionId, env) ? undefined : workReturned(sessionId, pick, env);
@@ -302,7 +302,7 @@ function answer(sessionId, text, b, input, env, now, afterSnapshot) {
     const got = withAwayLock(sessionId, env, () => {
       const away = readAway(sessionId, env);
       const conflict = b && away ? pinConflict(away, readChecklist(sessionId, env), b.room) : null;
-      if (conflict) return { refused: roomRefusal(sessionId, away, bandOtherRoomText(text, conflict), now()) };
+      if (conflict) return { refused: refusal(bandOtherRoomText(text, conflict)) };
       return { away, body: readDigest(sessionId, env) };
     });
     if (got.refused !== undefined) return got.refused;
@@ -323,7 +323,7 @@ function answer(sessionId, text, b, input, env, now, afterSnapshot) {
   }
   if (!readAway(sessionId, env) && word?.word !== "brb") {
     if (word?.word === "back") return context(NOT_AWAY_TEXT);
-    return b ? bandAside(sessionId, null, b.note, b.shout, env, now()) : null;
+    return null;
   }
   if (word?.word === "back" && !b) {
     const ended = endHold(sessionId, env, now());
@@ -335,7 +335,7 @@ function answer(sessionId, text, b, input, env, now, afterSnapshot) {
       const away = readAway(sessionId, env);
       if (!away) return { ended: null };
       const conflict = pinConflict(away, readChecklist(sessionId, env), b.room);
-      if (conflict) return { refused: roomRefusal(sessionId, away, bandOtherRoomText(text, conflict), now()) };
+      if (conflict) return { refused: refusal(bandOtherRoomText(text, conflict)) };
       return { ended: endHold(sessionId, env, now(), { locked: true }) };
     });
     if (got.refused !== undefined) return got.refused;
@@ -344,7 +344,7 @@ function answer(sessionId, text, b, input, env, now, afterSnapshot) {
   return withAwayLock(sessionId, env, () => {
     const away = readAway(sessionId, env);
     if (!word) {
-      if (b) return bandAside(sessionId, away, b.note, b.shout, env, now());
+      if (b) return bandAside(sessionId, away, env, now());
       if (!away) return null;
       newTurn(sessionId, away, env);
       return context(awayInstruction(away, holdCommand(sessionId), now()));
@@ -355,7 +355,7 @@ function answer(sessionId, text, b, input, env, now, afterSnapshot) {
       // cross-room word, before the new-turn reset: nothing is written, and the refusal is the one
       // line alone, with no away instruction (it carries the hold's note). Typed words never see a pin.
       const conflict = b ? pinConflict(away, readChecklist(sessionId, env), b.room) : null;
-      if (conflict) return roomRefusal(sessionId, null, bandOtherRoomText(text, conflict), now());
+      if (conflict) return refusal(bandOtherRoomText(text, conflict));
       newTurn(sessionId, away, env);
       const at = now();
       const line = alreadyAwayText(away, at);
@@ -365,7 +365,7 @@ function answer(sessionId, text, b, input, env, now, afterSnapshot) {
     const at = now();
     if (b) {
       const conflict = pinConflict(null, readChecklist(sessionId, env), b.room);
-      if (conflict) return roomRefusal(sessionId, null, bandOtherRoomText(text, conflict), at);
+      if (conflict) return refusal(bandOtherRoomText(text, conflict));
     }
     // A digest.md with no hold (left by hand or by pruning) is archived, never adopted by this hold.
     // A failed move is rethrown naming the stranded digest, so the fail-open line says which file
