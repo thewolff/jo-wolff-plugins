@@ -175,8 +175,13 @@ function classifyBand(band, env) {
   const w = band.words;
   const pick = w === null ? null : digestWord(w);
   // A tagged word is a terminal non-command: never handed to surfaceWord, which would read
-  // `brb clear @x` as `brb` with the note `clear @x` and start a hold.
-  if (pick?.token) return { text: null, note: bandTaggedText(w), shout: false };
+  // `brb clear @x` as `brb` with the note `clear @x` and start a hold. Tagged means any command
+  // form (`brb`, `back`, `pending`, a `brb …` list word) followed by a trailing @word that
+  // bandWords kept (it removes only `@owner/agent` mentions): `brb @x` and `brb lunch @x` too.
+  // A bare `3 @x` or `done 3 @x` stays an ordinary message, as a bare `3` from anyone is.
+  const untagged = w === null ? null : w.replace(/\s+@\S+$/, "");
+  const tagged = Boolean(pick?.token) || (untagged !== w && Boolean(surfaceWord(untagged) || digestWord(untagged)?.prefixed));
+  if (tagged) return { text: null, note: bandTaggedText(w), shout: false };
   const word = w === null ? null : surfaceWord(w);
   if (!pick && !word) return { text: null, note: null, shout: false };
   const loud = Boolean(word || pick.prefixed); // a bare `3` or `done 3` from someone else is just a message

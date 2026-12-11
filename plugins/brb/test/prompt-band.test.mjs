@@ -637,6 +637,40 @@ test("tagged Band words at home start nothing and work no list: one line saying 
   }
 });
 
+test("slashless tagged brb, back and pending at home: no hold, one line saying why; an @owner/agent mention still starts one", () => {
+  const b = owned();
+  try {
+    for (const w of ["brb @jdwolff85", "brb lunch @jdwolff85", "back @jdwolff85", "pending @jdwolff85"]) {
+      const r = say(b, w);
+      assert.equal(r.ctx, bandTaggedText(w), w);
+      assert.equal(r.sys, undefined, w);
+      assert.equal(readAway("s1", b.env), null, w);
+    }
+    assert.equal(existsSync(join(b.stateDir("s1"), "away.json")), false);
+    say(b, "brb @jdwolff85/delivery-manager");
+    assert.equal(readAway("s1", b.env).note, "", "a stripped @owner/agent mention is not a tag");
+  } finally {
+    b.release();
+  }
+});
+
+test("slashless tagged brb, back and pending while away: the hold stays as it was; the away instruction, Band's rules and the tagged line", () => {
+  const b = owned();
+  try {
+    say(b, "brb");
+    const before = files(b);
+    for (const w of ["brb @jdwolff85", "brb lunch @jdwolff85", "back @jdwolff85", "pending @jdwolff85"]) {
+      const r = say(b, w);
+      assert.ok(r.ctx.startsWith("brb: still away since"), w);
+      assert.ok(r.ctx.endsWith(`${BAND_AWAY_RULES}\n\n${bandTaggedText(w)}`), w);
+      assert.equal(r.sys, undefined, w);
+      assert.deepEqual(files(b), before, w);
+    }
+  } finally {
+    b.release();
+  }
+});
+
 test("tagged Band words while away: the away instruction, Band's rules and the tagged line; no already-away line", () => {
   const b = owned();
   try {
