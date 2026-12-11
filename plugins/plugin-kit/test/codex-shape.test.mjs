@@ -215,3 +215,76 @@ test("codex-shape (R14 fallback): without the source digits the bound is strict,
   assert.equal(uintProblem(new RawNumber(0, undefined)), null);
   assert.equal(uintProblem(new RawNumber(18446744073709551615, "18446744073709551615")), null);
 });
+
+// U2b: a Codex-only hooks file may add entries the plugin declares in hooks/codex-only-entries.json.
+const REC = { event: "PostToolUse", matcher: "*", command: 'node "${PLUGIN_ROOT}/hooks/codex-tool-log.mjs"' };
+const recGroup = (e = REC) => ({ matcher: e.matcher, hooks: [{ type: "command", command: e.command, timeout: 5 }] });
+function declaredPlugin({ codexHooks, entries, script = true, base } = {}) {
+  const hooks = base ?? { Stop: [{ hooks: [cmd("stop.mjs")] }] };
+  const files = {
+    ".claude-plugin/plugin.json": { name: "p" },
+    ".codex-plugin/plugin.json": { name: "p", hooks: "./hooks/hooks.codex.json" },
+    "hooks/hooks.json": { modules: ["../mods/x.mjs"], hooks },
+    "hooks/hooks.codex.json": { hooks: codexHooks ?? { ...hooks, PostToolUse: [recGroup()] } },
+  };
+  if (entries !== undefined) files["hooks/codex-only-entries.json"] = entries;
+  if (script) files["hooks/codex-tool-log.mjs"] = "// recorder\n";
+  return plugin(files);
+}
+const DRIFT = "hooks/hooks.codex.json: differs from hooks/hooks.json other than by dropping its top-level keys Codex rejects; make it hooks/hooks.json without them";
+
+test("codex-shape U2b: a declared Codex-only entry added to hooks.codex.json passes rule 4", () => {
+  assert.deepEqual(checkCodexShape(declaredPlugin({ entries: [REC] })).failures, []);
+});
+
+test("codex-shape U2b: the same addition without a declaration still fails rule 4", () => {
+  assert.deepEqual(checkCodexShape(declaredPlugin({})).failures, [DRIFT]);
+  const other = { event: "PostToolUse", matcher: "Bash", command: REC.command };
+  assert.deepEqual(checkCodexShape(declaredPlugin({ entries: [other], codexHooks: { Stop: [{ hooks: [cmd("stop.mjs")] }], PostToolUse: [recGroup(), recGroup(other)] } })).failures, [DRIFT]);
+});
+
+test("codex-shape U2b: a declared entry missing from hooks.codex.json fails", () => {
+  const r = checkCodexShape(declaredPlugin({ entries: [REC], codexHooks: { Stop: [{ hooks: [cmd("stop.mjs")] }] } }));
+  assert.deepEqual(r.failures, [`hooks/codex-only-entries.json: declares PostToolUse "*" ${JSON.stringify(REC.command)}, which hooks/hooks.codex.json does not have`]);
+});
+
+test("codex-shape U2b: a change to an entry hooks.json already has still fails with a declaration present", () => {
+  const changed = { Stop: [{ hooks: [{ ...cmd("stop.mjs"), timeout: 9 }] }], PostToolUse: [recGroup()] };
+  assert.deepEqual(checkCodexShape(declaredPlugin({ entries: [REC], codexHooks: changed })).failures, [DRIFT]);
+  const removed = { PostToolUse: [recGroup()] };
+  assert.deepEqual(checkCodexShape(declaredPlugin({ entries: [REC], codexHooks: removed })).failures, [DRIFT]);
+});
+
+test("codex-shape U2b: a declared entry beside existing entries of the same event passes; the existing ones must still match", () => {
+  const base = { PostToolUse: [{ matcher: "Bash", hooks: [cmd("post.mjs")] }] };
+  const codexHooks = { PostToolUse: [{ matcher: "Bash", hooks: [cmd("post.mjs")] }, recGroup()] };
+  assert.deepEqual(checkCodexShape(declaredPlugin({ base, entries: [REC], codexHooks })).failures, []);
+});
+
+test("codex-shape U2b (R14): a declared entry whose script is not a file in the plugin fails", () => {
+  assert.deepEqual(checkCodexShape(declaredPlugin({ entries: [REC], script: false })).failures, [
+    `hooks/codex-only-entries.json: PostToolUse "*" runs hooks/codex-tool-log.mjs, which is not a file in the plugin`,
+  ]);
+  const bare = { ...REC, command: "node recorder.mjs" };
+  const codexHooks = { Stop: [{ hooks: [cmd("stop.mjs")] }], PostToolUse: [recGroup(bare)] };
+  assert.deepEqual(checkCodexShape(declaredPlugin({ entries: [bare], codexHooks })).failures, [
+    `hooks/codex-only-entries.json: PostToolUse "*" names no script under \${PLUGIN_ROOT} or \${CLAUDE_PLUGIN_ROOT}, so its file cannot be checked`,
+  ]);
+});
+
+test("codex-shape U2b: a malformed declarations file fails, it never throws", () => {
+  for (const entries of ["{", { event: "Stop" }, [{ event: "Stop", matcher: "*" }], [{ ...REC, extra: 1 }]]) {
+    const r = checkCodexShape(declaredPlugin({ entries }));
+    assert.equal(r.failures.length >= 1, true, JSON.stringify(entries));
+    assert.match(r.failures[0], /^hooks\/codex-only-entries\.json: /);
+  }
+});
+
+test("codex-shape U2b: declarations without a .codex-plugin manifest fail, because Codex never loads them", () => {
+  const dir = plugin({
+    ".claude-plugin/plugin.json": { name: "p" },
+    "hooks/hooks.json": { hooks: { Stop: [{ hooks: [cmd("stop.mjs")] }] } },
+    "hooks/codex-only-entries.json": [REC],
+  });
+  assert.deepEqual(checkCodexShape(dir).failures, ["hooks/codex-only-entries.json: declares Codex-only entries, but no .codex-plugin/plugin.json names a Codex-only hooks file, so Codex never loads them"]);
+});

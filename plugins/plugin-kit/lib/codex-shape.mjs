@@ -22,7 +22,11 @@
 // does not have is a warning and its handlers are not read further; 3 for an event Codex has,
 // a handler with a key outside the command fields, `args`, `if`, or a field of the wrong type
 // fails; 4 a Codex-only hooks file that differs from `hooks/hooks.json` other than by dropping
-// top-level keys rule 1 rejects fails.
+// top-level keys rule 1 rejects fails. (U2b) The one other allowed difference: entries the plugin
+// declares in `hooks/codex-only-entries.json`, a list of { event, matcher, command }. Each is one
+// group in the Codex-only file, `{ matcher, hooks: [one command handler] }`, removed before the
+// comparison; a declared entry the file lacks fails, and so does one whose script path, after
+// `${PLUGIN_ROOT}` substitution, is not a file in the plugin. Neither harness reads the list.
 //
 // Usage, from the repository root: node plugins/plugin-kit/lib/codex-shape.mjs plugins/<name>...
 // (prints each result; exit 1 on any failure, including a plugin folder that does not exist)
@@ -209,11 +213,59 @@ export function checkCodexShape(dir) {
       continue;
     }
     const expected = Object.fromEntries(Object.entries(claude.value ?? {}).filter(([k]) => TOP_LEVEL.has(k)));
-    if (!isDeepStrictEqual(read.value, expected)) {
+    const declared = readDeclared(dir, failures);
+    if (declared === null) continue;
+    if (!isDeepStrictEqual(withoutDeclared(dir, rel, read.value, declared, failures), expected)) {
       failures.push(`${rel}: differs from ${DEFAULT_HOOKS} other than by dropping its top-level keys Codex rejects; make it ${DEFAULT_HOOKS} without them`);
     }
   }
+  if (manifest !== ".codex-plugin/plugin.json" && existsSync(join(dir, DECLARED))) {
+    failures.push(`${DECLARED}: declares Codex-only entries, but no .codex-plugin/plugin.json names a Codex-only hooks file, so Codex never loads them`);
+  }
   return { plugin: basename(resolve(dir)), manifest, files, failures, warnings };
+}
+
+const DECLARED = "hooks/codex-only-entries.json";
+const ENTRY_KEYS = ["command", "event", "matcher"];
+
+/** The declared Codex-only entries: [] when the file is absent, null (with a failure) when malformed. */
+function readDeclared(dir, failures) {
+  if (!existsSync(join(dir, DECLARED))) return [];
+  let list;
+  try { list = JSON.parse(readFileSync(join(dir, DECLARED), "utf8")); } catch (e) {
+    failures.push(`${DECLARED}: not JSON (${e.message})`);
+    return null;
+  }
+  const ok = Array.isArray(list) && list.every((e) => isObject(e)
+    && isDeepStrictEqual(Object.keys(e).sort(), ENTRY_KEYS) && ENTRY_KEYS.every((k) => typeof e[k] === "string" && e[k] !== ""));
+  if (!ok) {
+    failures.push(`${DECLARED}: must be a list of { "event", "matcher", "command" }, each a non-empty string and nothing else`);
+    return null;
+  }
+  return list;
+}
+
+/** The Codex-only file with each declared entry's group removed; failures for a missing entry or script. */
+function withoutDeclared(dir, rel, json, declared, failures) {
+  if (declared.length === 0 || !isObject(json) || !isObject(json.hooks)) return json;
+  const hooks = Object.fromEntries(Object.entries(json.hooks).map(([k, v]) => [k, Array.isArray(v) ? [...v] : v]));
+  for (const e of declared) {
+    const name = `${e.event} ${JSON.stringify(e.matcher)}`;
+    const groups = Array.isArray(hooks[e.event]) ? hooks[e.event] : [];
+    const at = groups.findIndex((g) => isObject(g) && g.matcher === e.matcher && Array.isArray(g.hooks)
+      && g.hooks.length === 1 && isObject(g.hooks[0]) && g.hooks[0].command === e.command);
+    if (at === -1) failures.push(`${DECLARED}: declares ${name} ${JSON.stringify(e.command)}, which ${rel} does not have`);
+    else {
+      groups.splice(at, 1);
+      if (groups.length === 0) delete hooks[e.event];
+    }
+    const script = /\$\{(?:CLAUDE_)?PLUGIN_ROOT\}\/([^"'\s]+)/.exec(e.command)?.[1];
+    if (!script) failures.push(`${DECLARED}: ${name} names no script under \${PLUGIN_ROOT} or \${CLAUDE_PLUGIN_ROOT}, so its file cannot be checked`);
+    else if (script.split("/").includes("..") || !existsSync(join(dir, script)) || !statSync(join(dir, script)).isFile()) {
+      failures.push(`${DECLARED}: ${name} runs ${script}, which is not a file in the plugin`);
+    }
+  }
+  return { ...json, hooks };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
