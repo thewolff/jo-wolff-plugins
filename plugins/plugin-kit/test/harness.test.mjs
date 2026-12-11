@@ -562,3 +562,9 @@ test("codexRunOptions: under Codex a runHook Stop block exits 2 with the reason 
   const warn = runAnswer("Stop", { systemMessage: "w" }, codexEnv(env));
   assert.deepEqual([warn.status, JSON.parse(warn.stdout)], [0, { systemMessage: "w" }]);
 });
+
+test("toolHistory: each call carries its record time (ts), which ctx-watch's Codex entries are stamped with (plan U5)", () => {
+  const { env } = stateEnv();
+  recordToolCall(PLUGIN, call("timed"), { env, now: Date.parse("2026-12-11T10:00:00.000Z") });
+  assert.equal(toolHistory(PLUGIN, SID, { env })[0].ts, "2026-12-11T10:00:00.000Z");
+});

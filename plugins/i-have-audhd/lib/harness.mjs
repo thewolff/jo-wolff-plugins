@@ -470,6 +470,7 @@ export function toolHistory(plugin, sessionId, { env = process.env, turnId, afte
       is_mcp: Boolean(mcp),
       mcp_server: mcp ? mcp[1] : null,
       truncated: l.truncated === true,
+      ts: typeof l.ts === "string" ? l.ts : null,
     });
   }
   return out;
