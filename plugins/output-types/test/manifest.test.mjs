@@ -36,16 +36,16 @@ test("hooks.json registers one SessionStart, one Stop and one SubagentStop comma
   assert.equal(hooks.SubagentStop[0].matcher, undefined, "no matcher: every agent type, internal agents included");
 });
 
-test("the vendored lib/judge.mjs and lib/hook-runner.mjs are plugin-kit's, byte for byte (when the kit is checked out beside this plugin)", () => {
-  for (const rel of ["judge.mjs", "hook-runner.mjs"]) {
+test("the vendored lib/judge.mjs, lib/hook-runner.mjs and lib/harness.mjs are plugin-kit's, byte for byte (when the kit is checked out beside this plugin)", () => {
+  for (const rel of ["judge.mjs", "hook-runner.mjs", "harness.mjs"]) {
     const kit = join(PLUGIN_ROOT, "..", "plugin-kit", "lib", rel);
     if (!existsSync(kit)) continue;
     assert.ok(readFileSync(kit).equals(readFileSync(join(PLUGIN_ROOT, "lib", rel))), `lib/${rel} differs from plugin-kit's: copy it again`);
   }
 });
 
-test("every hooks/*.mjs is registered in hooks.json (no unregistered, untested hook)", () => {
-  const registered = JSON.stringify(read("hooks", "hooks.json"));
+test("every hooks/*.mjs is registered in hooks.json or, Codex only, hooks.codex.json (no unregistered, untested hook)", () => {
+  const registered = JSON.stringify(read("hooks", "hooks.json")) + JSON.stringify(read("hooks", "hooks.codex.json"));
   for (const f of readdirSync(join(PLUGIN_ROOT, "hooks")).filter((f) => f.endsWith(".mjs"))) {
     assert.ok(registered.includes(`/hooks/${f}`), f);
   }

@@ -1,0 +1,17 @@
+[
+  {
+    "event": "PostToolUse",
+    "matcher": "*",
+    "command": "node \"${PLUGIN_ROOT}/hooks/codex-tool-log.mjs\""
+  },
+  {
+    "event": "UserPromptSubmit",
+    "matcher": "*",
+    "command": "node \"${PLUGIN_ROOT}/hooks/codex-tool-log.mjs\""
+  },
+  {
+    "event": "SessionStart",
+    "matcher": "*",
+    "command": "node \"${PLUGIN_ROOT}/hooks/codex-tool-log.mjs\""
+  }
+]

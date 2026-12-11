@@ -22,14 +22,17 @@ test("every marketplace plugin's Codex hooks file passes plugin-kit's shape chec
 test("the Codex shape warnings are exactly the known events Codex lacks", () => {
   assert.deepEqual(results.flatMap((r) => r.warnings.map((w) => `${r.plugin}: ${w}`)).sort(), [
     "coordinator: hooks/hooks.json: event PostModelSwitch does not exist in Codex; its handlers never run there",
-    "ctx-watch: hooks/hooks.json: event PostToolUseFailure does not exist in Codex; its handlers never run there",
+    "ctx-watch: hooks/hooks.codex.json: event PostToolUseFailure does not exist in Codex; its handlers never run there",
     "ledger: hooks/hooks.codex.json: event PostToolUseFailure does not exist in Codex; its handlers never run there",
   ]);
 });
 
-test("brb and ledger load a Codex-only hooks file through .codex-plugin/plugin.json; every other plugin loads hooks/hooks.json or none", () => {
+// brb and ledger: their hooks.json has `modules` (plan D5). output-types and ctx-watch: their
+// Codex-only file adds the declared tool-log recorder (plan U3).
+const CODEX_ONLY = ["brb", "ctx-watch", "ledger", "output-types"];
+
+test("brb, ctx-watch, ledger and output-types load a Codex-only hooks file through .codex-plugin/plugin.json; every other plugin loads hooks/hooks.json or none", () => {
   const loaded = Object.fromEntries(results.map((r) => [r.plugin, r.files]));
-  assert.deepEqual(loaded.brb, ["hooks/hooks.codex.json"]);
-  assert.deepEqual(loaded.ledger, ["hooks/hooks.codex.json"]);
-  for (const r of results.filter((r) => !["brb", "ledger"].includes(r.plugin))) assert.ok(r.files.length === 0 || (r.files.length === 1 && r.files[0] === "hooks/hooks.json"), `${r.plugin}: ${r.files}`);
+  for (const p of CODEX_ONLY) assert.deepEqual(loaded[p], ["hooks/hooks.codex.json"], p);
+  for (const r of results.filter((r) => !CODEX_ONLY.includes(r.plugin))) assert.ok(r.files.length === 0 || (r.files.length === 1 && r.files[0] === "hooks/hooks.json"), `${r.plugin}: ${r.files}`);
 });

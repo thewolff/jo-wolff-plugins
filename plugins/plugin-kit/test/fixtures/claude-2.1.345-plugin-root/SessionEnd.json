@@ -1,0 +1,14 @@
+{
+  "$comment": "Claude Code 2.1.345, claude -p --plugin-dir, live 2026-12-11: the env names matching /PLUGIN|CODEX/ the hook process had (values replaced). PLUGIN_ROOT is absent.",
+  "event": "SessionEnd",
+  "tool_name": null,
+  "PLUGIN_ROOT_set": false,
+  "env": {
+    "CLAUDE_PLUGIN_DATA": "<value>",
+    "CLAUDE_PLUGIN_ROOT": "<plugin-root>",
+    "LEDGER_REVIEW_BIN_CODEX": "<value>"
+  },
+  "payload": {
+    "hook_event_name": "SessionEnd"
+  }
+}
