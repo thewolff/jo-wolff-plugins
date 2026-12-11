@@ -501,3 +501,16 @@ test("tool log (R16, Jo's decision): a late write into a rotated segment does no
   const ids = toolHistory(PLUGIN, SID, { env }).map((c) => c.tool_use_id);
   for (const id of ["03", "04", "06", "07"]) assert.ok(ids.includes(id), `${id} lost: got ${ids}`);
 });
+
+// Known limit (Jo's decision, 2026-12-11): segments are ordered by their first line's millisecond
+// `ts`, then by name. Two segments whose first lines share a millisecond can sort in rotation order
+// rather than write order, and pruning then drops a recent call. Kept here, skipped, so it stays
+// visible; Code Reviewer's reproduction (jo-rotation-tied.mjs writer).
+const TIE_LIMIT = "KNOWN LIMIT, accepted by Jo: two segments starting in the same millisecond can drop one recent call";
+test(`tool log (${TIE_LIMIT}): 06 paused before its rename while 05 rotates and writes in the same millisecond keeps all six`, { skip: TIE_LIMIT }, () => {
+  const { env } = stateEnv();
+  for (const id of ["01", "02", "03", "04"]) recordToolCall(PLUGIN, call(id), { env, now: 0, maxBytes: 1 << 30 });
+  const cap = statSync(join(toolLogDir(PLUGIN, env), `${SID}.jsonl`)).size;
+  recordToolCall(PLUGIN, call("06"), { env, now: 0, maxBytes: cap, beforeRotate: () => recordToolCall(PLUGIN, call("05"), { env, now: 0, maxBytes: cap }) });
+  assert.deepEqual([...toolHistory(PLUGIN, SID, { env }).map((c) => c.tool_use_id)].sort(), ["01", "02", "03", "04", "05", "06"]);
+});

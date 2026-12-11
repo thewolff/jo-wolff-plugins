@@ -235,6 +235,11 @@ const segmentName = (sessionId) =>
  * tie); one removed meanwhile is left out. A segment only grows at its end, so its first line never
  * changes once rotated, and a late write into it cannot make it look newer (R16, Jo's decision).
  * A segment with no readable first line sorts first, so it is pruned before any dated one.
+ *
+ * Known limit (Jo's decision, 2026-12-11): `ts` has millisecond resolution. When two segments'
+ * first lines share a millisecond, the name breaks the tie, and the name is rotation order, not
+ * write order; pruning can then drop one recent call. Worst case: a wrong ctx-watch warning or
+ * missing output-types evidence. The skipped KNOWN LIMIT test in harness.test.mjs reproduces it.
  */
 function segments(dir, sessionId) {
   let names;

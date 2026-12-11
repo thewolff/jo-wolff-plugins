@@ -208,6 +208,7 @@ Codex only. `hooks/codex-tool-log.mjs` is registered in `hooks/hooks.codex.json`
 - **Permissions:** the `codex-tools` folder is 0700 and its files 0600, whatever the umask.
 - **Disk bound:** every log line is at most 32 KiB serialized (JSON in UTF-8, every field). Ids and names over 256 characters become their first 200 characters plus a 32-character SHA-256 prefix, so distinct ids stay distinct, and the response, input or prompt is shortened until the line fits, marked `truncated`. A file is rotated once it reaches 1 MiB, and at least one more MiB of rotated history is kept. Writers decide on their own whether the file is full, so concurrent writers can pass the cap by at most 32 KiB each.
 - **Cleanup:** at SessionStart, log files not written for more than 7 days move to `~/.Trash`. **Known limit:** on Linux, where the Trash is `${XDG_DATA_HOME:-~/.local/share}/Trash` and `~/.Trash` does not exist, nothing is moved, so expired logs stay on disk.
+- **Known limit:** rarely, when two rotated log files start in the same millisecond, one recent tool call can drop from the history. The worst case is missing evidence for a labelled claim. Accepted by Jo (2026-12-11); the skipped KNOWN LIMIT test in `plugins/plugin-kit/test/harness.test.mjs` reproduces it.
 
 ## Developing output-types
 
