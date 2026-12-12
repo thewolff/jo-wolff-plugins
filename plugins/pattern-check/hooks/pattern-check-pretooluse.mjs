@@ -35,6 +35,7 @@ import { recordCommand, resolveContext } from "../scripts/lib/context.mjs";
 import { runHook } from "../scripts/lib/hookio.mjs";
 import { hasUnreadableWriteTarget, matchDeny, writeTargets } from "../scripts/lib/matchers.mjs";
 import { normalizePath, readSession, writeCurrent, writeSession } from "../scripts/lib/state.mjs";
+import { filesTouched } from "../lib/harness.mjs";
 
 export const FILE_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 
@@ -99,6 +100,13 @@ export function handle(input, opts = {}) {
   if (FILE_TOOLS.has(tool)) {
     candidates = filePathsOf(toolInput).map((p) => normalizePath(p, ctx.cwd));
     blocked = `${tool} ${candidates[0] ?? "(no file_path)"}`;
+  } else if (tool === "apply_patch") {
+    // Codex (plan U6a): the patch text names every file it adds, updates, moves or deletes
+    // (lib/harness.mjs filesTouched). A patch naming no file is ambiguous: neither counted nor denied.
+    const named = filesTouched(input);
+    if (!named || named.length === 0) return warn(warnings);
+    candidates = named.map((p) => normalizePath(p, ctx.cwd));
+    blocked = `apply_patch ${candidates.join(", ")}`;
   } else if (tool === "Bash") {
     const command = typeof toolInput.command === "string" ? toolInput.command : "";
     // Only shell writes landing inside the repository count or deny; a redirect into the system

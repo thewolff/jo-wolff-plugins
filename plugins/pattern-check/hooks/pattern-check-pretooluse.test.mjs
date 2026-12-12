@@ -344,3 +344,35 @@ test("regression: the two real Bash commands that 0.2.0 counted as repository fi
   assert.equal(f.call(f.edit("a.ts")), null);
   assert.equal(f.decision(f.call(f.edit("b.ts"))), "deny");
 });
+
+// ---- Codex (plan U6a): apply_patch names its files in the patch text ----
+const RUN2 = join(dirname(dirname(dirname(fileURLToPath(import.meta.url)))), "plugin-kit", "test", "fixtures", "codex-0.175.0-run2", "records");
+const CAPTURED_PATCH = JSON.parse(readFileSync(join(RUN2, "main", "026-PostToolUse-m=_.json"), "utf8")).payload.tool_input.command;
+const patch = (f, names, extra = {}) => ({ hook_event_name: "PreToolUse", session_id: SESSION, cwd: f.repo, tool_name: "apply_patch", tool_input: { command: `*** Begin Patch\n${names.map((n) => `*** Add File: src/${n}\n+x\n`).join("")}*** End Patch` }, ...extra });
+
+test("Codex apply_patch: a two-file patch counts the same two files as the equivalent Edit and Write pair, and the next new file is denied", (t) => {
+  const f = fixture(t);
+  assert.equal(f.call(patch(f, ["a.ts", "b.ts"])), null);
+  const session = JSON.parse(readFileSync(paths.session(f.sd, SESSION), "utf8"));
+  assert.deepEqual(session.files, [f.file("a.ts"), f.file("b.ts")]);
+  assert.equal(f.decision(f.call(patch(f, ["c.ts"]))), "deny");
+  assert.equal(f.decision(f.call(f.edit("d.ts"))), "deny");
+  assert.equal(f.call(patch(f, ["a.ts"])), null, "a counted file stays editable");
+});
+
+test("Codex apply_patch: a three-file patch reaching the threshold is denied and not counted; the captured two-file patch counts both", (t) => {
+  const f = fixture(t);
+  assert.equal(f.decision(f.call(patch(f, ["a.ts", "b.ts", "c.ts"]))), "deny");
+  const g = fixture(t);
+  assert.equal(g.call({ hook_event_name: "PreToolUse", session_id: SESSION, cwd: g.repo, tool_name: "apply_patch", tool_input: { command: CAPTURED_PATCH } }), null);
+  assert.equal(JSON.parse(readFileSync(paths.session(g.sd, SESSION), "utf8")).files.length, 2);
+});
+
+test("Codex apply_patch whose patch names no file is neither counted nor denied (ambiguous evidence, AGENTS.md item 6)", (t) => {
+  const f = fixture(t);
+  f.setUser(JSON.stringify({ threshold: 1 }));
+  for (const tool_input of [{}, { command: "" }, { command: "not a patch" }]) {
+    const out = f.call({ hook_event_name: "PreToolUse", session_id: SESSION, cwd: f.repo, tool_name: "apply_patch", tool_input });
+    assert.notEqual(f.decision(out), "deny", JSON.stringify(tool_input));
+  }
+});
