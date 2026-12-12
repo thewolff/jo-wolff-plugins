@@ -29,10 +29,10 @@
 //
 // Contract: JSON on stdin (PreToolUse payload). JSON on stdout, or nothing.
 
-import { realpathSync } from "node:fs";
+import { realpathSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { recordCommand, resolveContext } from "../scripts/lib/context.mjs";
-import { runHook } from "../scripts/lib/hookio.mjs";
+import { errorsLogPath, logError, runHook } from "../scripts/lib/hookio.mjs";
 import { hasUnreadableWriteTarget, matchDeny, writeTargets } from "../scripts/lib/matchers.mjs";
 import { normalizePath, readSession, writeCurrent, writeSession } from "../scripts/lib/state.mjs";
 import { filesTouched } from "../lib/harness.mjs";
@@ -49,6 +49,14 @@ export function filePathsOf(toolInput) {
     for (const e of toolInput.edits) if (typeof e?.file_path === "string" && e.file_path !== "") out.push(e.file_path);
   }
   return out;
+}
+
+/** The first receipt path whose lookup failed for a reason other than its absence ("<path>: <code>"), else null. */
+export function receiptReadFault(paths) {
+  for (const p of paths) {
+    try { statSync(p); } catch (e) { if (e.code !== "ENOENT" && e.code !== "ENOTDIR") return `${p}: ${e.code ?? e.message}`; }
+  }
+  return null;
 }
 
 /** Is the normalized path `p` at or under the repository root? */
@@ -108,6 +116,15 @@ export function handle(input, opts = {}) {
     // A settings file that could not be read leaves the threshold unknown on this path (R28): the
     // patch is neither counted nor denied, and the fault is reported (AGENTS.md item 6).
     if (config.faults.length) return warn(warnings);
+    // A receipt that could not be looked up (its folder unreadable) is not a missing receipt
+    // (R28, final cycle): the patch is allowed, uncounted, and the fault goes to errors.log once.
+    const unreadable = receiptReadFault([ctx.receiptPath, ctx.receiptCopy]);
+    if (unreadable) {
+      const why = `could not check for the receipt (${unreadable}); this apply_patch was allowed and not counted`;
+      try { logError(errorsLogPath(env, ctx.home), "pattern-check-pretooluse.mjs", why); } catch (e) { warnings.push(`errors.log could not be written (${e.message})`); }
+      warnings.push(why);
+      return warn(warnings);
+    }
     candidates = named.map((p) => normalizePath(p, ctx.cwd));
     blocked = `apply_patch ${candidates.join(", ")}`;
   } else if (tool === "Bash") {

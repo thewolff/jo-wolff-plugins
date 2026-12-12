@@ -398,3 +398,28 @@ test("R28 Codex apply_patch: with the settings file unreadable, the patch is nei
     chmodSync(join(g.repo, ".pattern-check.json"), 0o600);
   }
 });
+
+test("R28 receipt directory (final cycle): a valid receipt in the repository with its folder 0700 → 000 → 0700 allows a Codex apply_patch every time and logs the read fault once", async (t) => {
+  const { chmodSync, rmSync: rm } = await import("node:fs");
+  const { errorsLogPath } = await import("../scripts/lib/hookio.mjs");
+  const f = fixture(t);
+  f.setUser(JSON.stringify({ threshold: 1 }));
+  const r = f.record();
+  assert.equal(r.status, 0, r.stderr);
+  rm(paths.receiptCopy(f.sd, SESSION), { force: true }); // only the repository copy remains
+  const dir = join(f.repo, ".pattern-check");
+  const log = errorsLogPath(f.env, f.base);
+  const lines = () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").filter(Boolean) : []);
+  assert.notEqual(f.decision(f.call(patch(f, ["a.ts", "b.ts"]))), "deny", "0700");
+  chmodSync(dir, 0o000);
+  try {
+    const out = f.call(patch(f, ["c.ts", "d.ts"]));
+    assert.notEqual(f.decision(out), "deny", "000");
+    assert.match(out?.systemMessage ?? "", /receipt/);
+  } finally {
+    chmodSync(dir, 0o700);
+  }
+  assert.notEqual(f.decision(f.call(patch(f, ["e.ts"]))), "deny", "0700 again");
+  const faults = lines().filter((l) => /receipt/.test(l));
+  assert.equal(faults.length, 1, lines().join("\n"));
+});
