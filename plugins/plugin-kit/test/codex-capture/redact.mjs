@@ -3,7 +3,7 @@
 // test/codex-capture.test.mjs. `node --test` loading it directly runs nothing.
 
 import { createHash } from "node:crypto";
-import { lstatSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, lstatSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 /** Keys whose values are never kept, at any depth: credentials, account identity, opaque blobs. */
@@ -145,7 +145,7 @@ export function filesContaining(files, needles) {
  * Returns the files that held a secret. The one function here that touches the disk; the
  * capture's `dispose` step calls it, and its test runs it on a scratch folder.
  */
-export function scrubSecrets(dir, secrets, skip = [], { write = true } = {}) {
+export function scrubSecrets(dir, secrets, skip = [], { write = true, failures = null } = {}) {
   const ns = [...new Set(secrets.filter((s) => typeof s === "string" && s.length >= 8))].map((s) => Buffer.from(s));
   const hit = [];
   const base = realpathSync(dir);
@@ -156,12 +156,24 @@ export function scrubSecrets(dir, secrets, skip = [], { write = true } = {}) {
       if (st.isDirectory()) walk(p);
       // Links are never followed, and a file whose real path is outside `dir` is never written.
       else if (st.isFile() && !skip.includes(p) && realpathSync(p).startsWith(`${base}/`)) {
-        const buf = readFileSync(p);
-        let changed = false;
-        for (const n of ns) {
-          for (let i = buf.indexOf(n); i !== -1; i = buf.indexOf(n, i + n.length)) { buf.fill(0x58, i, i + n.length); changed = true; }
+        const scrub = (buf) => {
+          let changed = false;
+          for (const n of ns) {
+            for (let i = buf.indexOf(n); i !== -1; i = buf.indexOf(n, i + n.length)) { buf.fill(0x58, i, i + n.length); changed = true; }
+          }
+          return changed ? buf : null;
+        };
+        if (!write) {
+          // Checking only: an unreadable file is a failure to report, never a pass.
+          let buf = null;
+          try { buf = readFileSync(p); } catch (e) { if (!failures) throw e; failures.push(`${p.slice(base.length + 1)} (${e.code ?? e.message})`); }
+          if (buf && scrub(buf)) hit.push(p);
+        } else if (failures) {
+          if (guardedOverwrite(p, p.slice(base.length + 1), scrub, failures)) hit.push(p);
+        } else {
+          const buf = scrub(readFileSync(p));
+          if (buf) { writeFileSync(p, buf); hit.push(p); }
         }
-        if (changed) { if (write) writeFileSync(p, buf); hit.push(p); }
       }
     }
   };
@@ -177,6 +189,26 @@ export function keepExecLines(text) {
 /** SHA-256 digests (with each value's length) of the login's values: safe to hand on. */
 export const digestsOf = (secrets) => [...new Set(secrets.filter((s) => typeof s === "string" && s.length >= 8))]
   .map((s) => ({ len: Buffer.byteLength(s), sha256: createHash("sha256").update(s).digest("hex") }));
+
+/**
+ * The one guarded write every cleanup step uses (R26, manager's ruling): `change(buffer)` returns the
+ * new bytes, or null to leave the file alone. A file its owner cannot read or write is made so first
+ * (the caller has checked it is inside the throwaway home). Any error is pushed to `failures` as
+ * "<rel> (<code>)" and the caller carries on; returns whether the file was written.
+ */
+export function guardedOverwrite(path, rel, change, failures) {
+  try {
+    const st = lstatSync(path);
+    if ((st.mode & 0o600) !== 0o600) chmodSync(path, st.mode | 0o600);
+    const next = change(readFileSync(path));
+    if (next === null) return false;
+    writeFileSync(path, next);
+    return true;
+  } catch (e) {
+    failures.push(`${rel} (${e.code ?? e.message})`);
+    return false;
+  }
+}
 
 /** Whether `text` contains any value whose digest is listed, checking every window of each length. */
 export function containsDigest(text, digests) {

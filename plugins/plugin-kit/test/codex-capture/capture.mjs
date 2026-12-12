@@ -38,7 +38,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { analyze, renderCoverage } from "./analyze.mjs";
-import { containsDigest, digestsOf, filesContaining, keepExecLines, makeRedactor, scrubSecrets, secretLeaves } from "./redact.mjs";
+import { containsDigest, digestsOf, filesContaining, guardedOverwrite, keepExecLines, makeRedactor, scrubSecrets, secretLeaves } from "./redact.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 // The one place fixtures may be written: this folder's sibling, named for the Codex version.
@@ -245,7 +245,8 @@ function loginSecrets() {
 
 /** Writes the redacted fixtures to `stage`, analyses them, and returns the coverage items. */
 function writeFixtures(stage) {
-  const secrets = loginSecrets();
+  let secrets = [];
+  try { secrets = loginSecrets(); } catch (e) { console.log(`finalize: FAILED: could not read the login's values (${e.code ?? e.message})`); }
   const r = makeRedactor({ secrets, paths: [[root, "<capture>"], [home, "<codex-home>"], [dirname(home), "<capture-root>"], [homedir(), "/Users/example"]] });
   const files = {};
   // Every file the capture writes goes through the redactor once more, whatever produced it.
@@ -310,10 +311,25 @@ else if (cmd === "finalize") {
   console.log(`digests: ${JSON.stringify(digestsOf(secrets))}`);
   const r = makeRedactor({ secrets });
   let failed = false;
-  const changed = secrets.length ? scrubSecrets(home, secrets, [authPath]) : [];
+  // Every write below goes through guardedOverwrite (redact.mjs): a file that cannot be written is
+  // named, the cleanup carries on, and the run fails at the end (R26, manager's ruling).
+  const failures = [];
+  let changed = [];
+  try {
+    changed = secrets.length ? scrubSecrets(home, secrets, [authPath], { failures }) : [];
+  } catch (e) {
+    failures.push(`the login-value scrub (${e.code ?? e.message})`);
+  }
   console.log(`finalize: overwrote the login's values in ${changed.length} file(s) inside the throwaway home`);
-  const lo = spawnSync(CODEX, ["logout"], { env, encoding: "utf8" });
-  console.log(`finalize: codex logout exited ${lo.status}${(lo.stdout + lo.stderr).trim() ? `: ${r.text((lo.stdout + lo.stderr).trim())}` : ""}`);
+  // Logout is its own step: nothing before it can skip it, and its failure is reported.
+  try {
+    const lo = spawnSync(CODEX, ["logout"], { env, encoding: "utf8" });
+    console.log(`finalize: codex logout exited ${lo.status}${(lo.stdout + lo.stderr).trim() ? `: ${r.text((lo.stdout + lo.stderr).trim())}` : ""}`);
+    if (lo.status !== 0) failed = true;
+  } catch (e) {
+    failed = true;
+    console.log(`finalize: FAILED: codex logout could not run (${e.code ?? e.message})`);
+  }
   // A credential Codex keeps somewhere other than auth.json would not be in `secrets`, so every
   // file that can hold session data is overwritten whole: sessions/, every sqlite file, the
   // capture's copies of session transcripts, and everything live-part4.mjs's sessions wrote under
@@ -323,7 +339,7 @@ else if (cmd === "finalize") {
   // A file that cannot be overwritten (a read-only git object) is made writable first; one that
   // still cannot be is named and skipped, the wipe goes on, and the run fails at the end.
   const wiped = [];
-  const unwiped = [];
+  const unwiped = failures;
   const wipe = (d) => {
     let names;
     try { names = readdirSync(d); } catch (e) { unwiped.push(`${d.slice(home.length + 1) || "."}/ (${e.code ?? e.message})`); return; }
@@ -335,12 +351,7 @@ else if (cmd === "finalize") {
         const rel = p.slice(home.length + 1);
         const live = rel.startsWith("live-work/") && !rel.startsWith("live-work/market/");
         if (rel.startsWith("sessions/") || /\.sqlite(-wal|-shm|-journal)?$/.test(n) || (rel.startsWith("capture-work/raw/records/") && n.endsWith(".transcript")) || live) {
-          try {
-            if ((ls.mode & 0o600) !== 0o600) chmodSync(p, ls.mode | 0o600);
-            const b = readFileSync(p); b.fill(0x58); writeFileSync(p, b); wiped.push(rel);
-          } catch (e) {
-            unwiped.push(`${rel} (${e.code ?? e.message})`);
-          }
+          if (guardedOverwrite(p, rel, (b) => b.fill(0x58), unwiped)) wiped.push(rel);
         }
       }
     }
@@ -358,12 +369,16 @@ else if (cmd === "finalize") {
     // Overwrite only a regular file that really is <home>/auth.json; anything else is refused.
     if (!st.isFile() || realpathSync(authPath) !== authPath) console.log(`finalize: REFUSED to overwrite ${authPath}: it is not a regular file inside the throwaway home`);
     else {
-      const b = readFileSync(authPath); b.fill(0x58); writeFileSync(authPath, b);
-      const ok = readFileSync(authPath).every((x) => x === 0x58);
+      const authFailures = [];
+      guardedOverwrite(authPath, "auth.json", (b) => b.fill(0x58), authFailures);
+      let ok = false;
+      try { ok = !authFailures.length && readFileSync(authPath).every((x) => x === 0x58); } catch { ok = false; }
       console.log(ok ? `finalize: logout left ${authPath}; its contents are now all X` : `finalize: FAILED to overwrite ${authPath}`);
     }
   }
-  const left = secrets.length ? scrubSecrets(home, secrets, [], { write: false }) : [];
+  const unreadable = [];
+  const left = secrets.length ? scrubSecrets(home, secrets, [], { write: false, failures: unreadable }) : [];
+  if (unreadable.length) { failed = true; for (const u of unreadable) console.log(`finalize: FAILED: could not check ${u} for a login value`); }
   const inLogs = logs.filter((f) => existsSync(f) && filesContaining({ [f]: readFileSync(f, "utf8") }, secrets).length);
   if (left.length || inLogs.length) { failed = true; console.log(`finalize: a login value is still in: ${[...left, ...inLogs].join(", ")}`); }
   else console.log(`finalize: no login value remains in the throwaway home${logs.length ? " or the log" : ""}`);
