@@ -666,6 +666,10 @@ attempts never moved a write outside the boundary. Before this release, a hard l
 boundary pointing at a file outside it let `pair_write` and `pair_edit` overwrite that file; in a
 direct check of the fix, five variants of that attack all left the outside file unchanged.
 
+### Codex: not available (held back)
+
+paired-coding does not pair on Codex. Its gate tells its own `pair_*` tools from any other tool by the MCP server that sent them, and Codex 0.175.0's PreToolUse payload names an MCP tool `mcp__<server>__<tool>` with no server provenance, so a same-named tool from another server could pass as `pair_write`. Rather than weaken that, pairing cannot start on Codex: the hook writes no binding for a Codex-named pair tool, and the server refuses the call as unbound before any verb runs (`hooks/codex.test.mjs`). Codex does carry what the rest would need (each MCP call's `_meta.callId` equals the hook's `tool_use_id`, and only a typed prompt fires UserPromptSubmit), so the tool's provenance is the one missing piece.
+
 ## What this enforces, and what it does not
 
 **The write boundary is enforced; agreement is judged.** The agent decides when you have agreed.
