@@ -33,7 +33,7 @@
 if (process.env.NODE_TEST_CONTEXT) process.exit(0);
 
 import { spawnSync } from "node:child_process";
-import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -59,6 +59,8 @@ function die(code, msg) {
 if (process.argv[2] === "logscan") {
   let digests = [];
   try { digests = JSON.parse(process.env.CAPTURE_SECRET_DIGESTS || "[]"); } catch { die(1, "logscan: CAPTURE_SECRET_DIGESTS is not JSON"); }
+  // Nothing to compare against proves nothing: a scan with no login values fails.
+  if (!Array.isArray(digests) || digests.length === 0) die(1, "logscan: no login values to compare against, so the files beside the script were not checked");
   const hits = process.argv.slice(3).filter((f) => existsSync(f) && containsDigest(readFileSync(f), digests));
   if (hits.length) die(1, `logscan: a login value is in ${hits.join(", ")}`);
   console.log(`logscan: ${process.argv.length - 3} file(s) checked against ${digests.length} login value(s); none found`);
@@ -303,6 +305,9 @@ else if (cmd === "finalize") {
   const logs = rest.filter((_, i) => rest[i - 1] === "--log");
   const authPath = join(home, "auth.json");
   const secrets = loginSecrets();
+  // The digests first, before anything that can throw, so the runner's log scan always has them
+  // (a cleanup that stopped part-way left the scan comparing against nothing).
+  console.log(`digests: ${JSON.stringify(digestsOf(secrets))}`);
   const r = makeRedactor({ secrets });
   let failed = false;
   const changed = secrets.length ? scrubSecrets(home, secrets, [authPath]) : [];
@@ -315,9 +320,14 @@ else if (cmd === "finalize") {
   // live-work/ (plugin tool logs, prompts and state under its throwaway HOME and XDG folders, R21;
   // only the copied plugin sources in live-work/market/ are kept). Only regular files whose real
   // path is inside the home; links are not followed. The fixtures were published before this runs.
+  // A file that cannot be overwritten (a read-only git object) is made writable first; one that
+  // still cannot be is named and skipped, the wipe goes on, and the run fails at the end.
   const wiped = [];
+  const unwiped = [];
   const wipe = (d) => {
-    for (const n of readdirSync(d)) {
+    let names;
+    try { names = readdirSync(d); } catch (e) { unwiped.push(`${d.slice(home.length + 1) || "."}/ (${e.code ?? e.message})`); return; }
+    for (const n of names) {
       const p = join(d, n);
       const ls = lstatSync(p);
       if (ls.isDirectory()) wipe(p);
@@ -325,13 +335,22 @@ else if (cmd === "finalize") {
         const rel = p.slice(home.length + 1);
         const live = rel.startsWith("live-work/") && !rel.startsWith("live-work/market/");
         if (rel.startsWith("sessions/") || /\.sqlite(-wal|-shm|-journal)?$/.test(n) || (rel.startsWith("capture-work/raw/records/") && n.endsWith(".transcript")) || live) {
-          const b = readFileSync(p); b.fill(0x58); writeFileSync(p, b); wiped.push(rel);
+          try {
+            if ((ls.mode & 0o600) !== 0o600) chmodSync(p, ls.mode | 0o600);
+            const b = readFileSync(p); b.fill(0x58); writeFileSync(p, b); wiped.push(rel);
+          } catch (e) {
+            unwiped.push(`${rel} (${e.code ?? e.message})`);
+          }
         }
       }
     }
   };
   wipe(home);
   console.log(`finalize: overwrote ${wiped.length} session, sqlite and transcript file(s) whole inside the throwaway home`);
+  if (unwiped.length) {
+    failed = true;
+    for (const u of unwiped) console.log(`finalize: FAILED: could not overwrite ${u}; it is still in the throwaway home`);
+  }
   let st = null;
   try { st = lstatSync(authPath); } catch { /* gone */ }
   if (st) {
@@ -348,7 +367,6 @@ else if (cmd === "finalize") {
   const inLogs = logs.filter((f) => existsSync(f) && filesContaining({ [f]: readFileSync(f, "utf8") }, secrets).length);
   if (left.length || inLogs.length) { failed = true; console.log(`finalize: a login value is still in: ${[...left, ...inLogs].join(", ")}`); }
   else console.log(`finalize: no login value remains in the throwaway home${logs.length ? " or the log" : ""}`);
-  console.log(`digests: ${JSON.stringify(digestsOf(secrets))}`);
   process.exit(failed ? 1 : 0);
 } else if (cmd === "run") {
   const i = rest.indexOf("--out");
