@@ -668,3 +668,26 @@ test("commit inspection stops at the hook's deadline: directories already inspec
   assert.match(log, /not inspected/);
   assert.ok(log.includes(work2), "errors.log names the directory skipped");
 });
+
+test("Codex (plan U6a): a Codex shell call's PreToolUse and PostToolUse, shaped as captured, record the same branch row as Claude Code's", () => {
+  const RUN2 = join(import.meta.dirname, "..", "..", "plugin-kit", "test", "fixtures", "codex-0.175.0-run2", "records", "main");
+  const captured = JSON.parse(readFileSync(join(RUN2, "009-PostToolUse-m=_.json"), "utf8")).payload;
+  const rowsFor = (shape) => {
+    const b = sandbox();
+    const { work } = repos(b);
+    commitOn(b, work, "feature/codex");
+    const command = "git commit -q -m x";
+    const base = shape === "codex"
+      ? { ...captured, session_id: SID, cwd: work, transcript_path: join(b.root, "none.jsonl"), tool_input: { command } }
+      : { session_id: SID, cwd: work, tool_name: "Bash", tool_input: { command } };
+    const pre = hook(b, "pre-tool-use", { ...base, hook_event_name: "PreToolUse", tool_response: undefined }, { env: GIT_ENV });
+    assert.equal(pre.code, 0, pre.err);
+    const response = shape === "codex" ? "[feature/codex 1234567] x\n" : { stdout: "[feature/codex 1234567] x\n", stderr: "", interrupted: false };
+    const r = hook(b, "post-tool-use", { ...base, hook_event_name: "PostToolUse", tool_response: response }, { env: GIT_ENV });
+    assert.equal(r.code, 0, r.err);
+    return branchRows(b).map(({ state, branch, branch_state, made_by, session_id }) => ({ state, branch, branch_state, made_by, session_id }));
+  };
+  const claude = rowsFor("claude");
+  assert.equal(claude.length, 1);
+  assert.deepEqual(rowsFor("codex"), claude);
+});
