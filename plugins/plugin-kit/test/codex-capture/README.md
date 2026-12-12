@@ -19,6 +19,8 @@ once when `NODE_TEST_CONTEXT` is set; `analyze.mjs` and `redact.mjs` only export
 | `live-evidence.mjs` | pure readers `live-part4.mjs` judges each row by: developer messages, a reader command on a SKILL.md, a compaction then a restore, a recorded tool-call line; a row whose session failed is `unknown: session failed` |
 | `mcp-echo.mjs` | a stdio MCP server with one read-only tool, `probe_echo`; saves every request Codex sends it, `_meta` included |
 
+**Retired (2026-12-11).** Both handed-over runners that call `capture.mjs finalize`, `codex-capture-run.zsh` and `codex-part4-live.zsh`, refuse to run: the wipe can follow a hard link out of the throwaway home and overwrite a file elsewhere (Code Reviewer's receipt, `.review-10-proof/dir-final-git-integrity.json` in the review worktree). The fixtures and the part 4 results they produced stay valid; a future live run needs a new runner whose cleanup never overwrites a multiply-linked file.
+
 It needs a logged-in Codex home that is not `~/.codex`. The handed-over runner,
 `codex-capture-run.zsh` in `~/agent-scratch/jo-wolff-plugins/`, makes one, guards `~/.codex`,
 and moves it to the Trash afterwards. `capture.mjs` refuses on its own (exit 2) when
