@@ -568,3 +568,19 @@ test("toolHistory: each call carries its record time (ts), which ctx-watch's Cod
   recordToolCall(PLUGIN, call("timed"), { env, now: Date.parse("2026-12-11T10:00:00.000Z") });
   assert.equal(toolHistory(PLUGIN, SID, { env })[0].ts, "2026-12-11T10:00:00.000Z");
 });
+
+test("tool log (R25): a write that fails leaves an .incomplete marker, which toolLogIncomplete reports; a clean log reports none", async () => {
+  const { toolLogIncomplete } = await import("../lib/harness.mjs");
+  const { env } = stateEnv();
+  recordToolCall(PLUGIN, call("ok1"), { env });
+  assert.equal(toolLogIncomplete(PLUGIN, SID, env), false);
+  const log = join(toolLogDir(PLUGIN, env), `${SID}.jsonl`);
+  chmodSync(log, 0o400);
+  try {
+    assert.throws(() => recordToolCall(PLUGIN, call("lost"), { env }));
+  } finally {
+    chmodSync(log, 0o600);
+  }
+  assert.equal(toolLogIncomplete(PLUGIN, SID, env), true);
+  assert.equal(toolLogIncomplete(PLUGIN, "../x", env), false);
+});

@@ -310,9 +310,11 @@ else if (cmd === "finalize") {
   const lo = spawnSync(CODEX, ["logout"], { env, encoding: "utf8" });
   console.log(`finalize: codex logout exited ${lo.status}${(lo.stdout + lo.stderr).trim() ? `: ${r.text((lo.stdout + lo.stderr).trim())}` : ""}`);
   // A credential Codex keeps somewhere other than auth.json would not be in `secrets`, so every
-  // file that can hold session data is overwritten whole: sessions/, every sqlite file, and the
-  // capture's copies of session transcripts. Only regular files whose real path is inside the
-  // home; links are not followed. The fixtures were published before this runs.
+  // file that can hold session data is overwritten whole: sessions/, every sqlite file, the
+  // capture's copies of session transcripts, and everything live-part4.mjs's sessions wrote under
+  // live-work/ (plugin tool logs, prompts and state under its throwaway HOME and XDG folders, R21;
+  // only the copied plugin sources in live-work/market/ are kept). Only regular files whose real
+  // path is inside the home; links are not followed. The fixtures were published before this runs.
   const wiped = [];
   const wipe = (d) => {
     for (const n of readdirSync(d)) {
@@ -321,7 +323,8 @@ else if (cmd === "finalize") {
       if (ls.isDirectory()) wipe(p);
       else if (ls.isFile() && realpathSync(p).startsWith(`${home}/`)) {
         const rel = p.slice(home.length + 1);
-        if (rel.startsWith("sessions/") || /\.sqlite(-wal|-shm|-journal)?$/.test(n) || (rel.startsWith("capture-work/raw/records/") && n.endsWith(".transcript"))) {
+        const live = rel.startsWith("live-work/") && !rel.startsWith("live-work/market/");
+        if (rel.startsWith("sessions/") || /\.sqlite(-wal|-shm|-journal)?$/.test(n) || (rel.startsWith("capture-work/raw/records/") && n.endsWith(".transcript")) || live) {
           const b = readFileSync(p); b.fill(0x58); writeFileSync(p, b); wiped.push(rel);
         }
       }

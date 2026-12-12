@@ -31,7 +31,7 @@ import { join } from "node:path";
 import { runHook, invokedDirectly, logError } from "../lib/hook-runner.mjs";
 import { stateDir } from "../lib/state.mjs";
 import { CHECK, readMode, consumeResumeMarker, readTranscript, finalText, finding, wayOut, codexEntries } from "../lib/consult-history.mjs";
-import { codexRunOptions, harnessOf } from "../lib/harness.mjs";
+import { codexRunOptions, harnessOf, toolLogIncomplete } from "../lib/harness.mjs";
 
 const HOOK = "Stop";
 const PLUGIN = "ctx-watch";
@@ -65,6 +65,11 @@ export function handle(input, { env = process.env, now = Date.now, dir = stateDi
   const codex = harnessOf(env) === "codex";
   const logged = codex && sessionId ? codexEntries(sessionId, env) : null;
   const entries = codex ? logged ?? [] : transcriptPath ? readTranscript(transcriptPath) : [];
+  // A recorder write that failed means the log may lack a search this turn made: not judged (R25).
+  if (codex && logged !== null && toolLogIncomplete(PLUGIN, sessionId, env)) {
+    logError(PLUGIN, HOOK, `${CHECK}: the Codex tool log for ${sessionId} is incomplete (a recorder write failed), so this stop was not judged`, env);
+    return null;
+  }
   if (codex ? logged === null : !entries.length) {
     const what = codex ? `no Codex tool log for ${sessionId ?? "this session"}` : transcriptPath || "no transcript_path";
     if (marker.at !== null) logError(PLUGIN, HOOK, `${CHECK}: no transcript to scan (${what}); the resume of ${sessionId} was not checked`, env);

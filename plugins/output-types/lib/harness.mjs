@@ -372,6 +372,32 @@ function prune(dir, sessionId, maxBytes) {
 }
 
 /**
+ * appendLine, and when it throws, an `<session_id>.incomplete` marker beside the log (one line: the
+ * time and the error), so a reader can tell a recording that failed from a turn that made no such
+ * call (R25); then the error is thrown on, for the hook runner to log. A marker that cannot be
+ * written either leaves only the runner's errors.log line.
+ */
+function appendOrMark(plugin, sessionId, line, opts) {
+  try {
+    appendLine(plugin, sessionId, line, opts);
+  } catch (err) {
+    try {
+      const dir = toolLogDir(plugin, opts.env);
+      mkdirSync(dir, { recursive: true, mode: 0o700 });
+      const fd = openSync(join(dir, `${sessionId}.incomplete`), "a", 0o600);
+      try { writeSync(fd, `${new Date().toISOString()} ${String(err?.message ?? err).replace(/\s+/g, " ")}\n`); } finally { closeSync(fd); }
+    } catch { /* the runner's errors.log line is all that is left */ }
+    throw err;
+  }
+}
+
+/** Whether a write to the session's Codex tool log failed at some point (its `.incomplete` marker exists). */
+export function toolLogIncomplete(plugin, sessionId, env = process.env) {
+  if (typeof sessionId !== "string" || !SESSION_ID.test(sessionId)) return false;
+  return existsSync(join(toolLogDir(plugin, env), `${sessionId}.incomplete`));
+}
+
+/**
  * Append one PostToolUse call to the plugin's Codex tool log. Writes nothing for a session id
  * that is not 1 to 128 of [A-Za-z0-9-] or a payload that is not a tool call. Throws on a write fault (the
  * hook runner logs it and exits 0).
@@ -400,7 +426,7 @@ export function recordToolCall(plugin, payload, { env = process.env, now = Date.
     tool_response: response,
     ...(truncated ? { truncated: true } : {}),
   }, ["tool_response", "tool_input"]);
-  appendLine(plugin, payload.session_id, line, { env, maxBytes, beforeRotate, beforeAppend, beforeWrite });
+  appendOrMark(plugin, payload.session_id, line, { env, maxBytes, beforeRotate, beforeAppend, beforeWrite });
   return true;
 }
 
@@ -417,7 +443,7 @@ export function recordPrompt(plugin, payload, { env = process.env, now = Date.no
     prompt,
     ...(prompt.length < payload.prompt.length ? { truncated: true } : {}),
   }, ["prompt"]);
-  appendLine(plugin, payload.session_id, line, { env, maxBytes });
+  appendOrMark(plugin, payload.session_id, line, { env, maxBytes });
   return true;
 }
 

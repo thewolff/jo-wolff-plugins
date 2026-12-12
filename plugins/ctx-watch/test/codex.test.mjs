@@ -137,3 +137,22 @@ test("block mode on Codex: the block is exit 2 with the reason on stderr; a cont
   assert.equal(again.status, 0);
   assert.match(JSON.parse(again.stdout).systemMessage, /^ctx-watch: said "as discussed"/);
 });
+
+test("R25: a recorder write that failed leaves the turn's history incomplete, so block mode does not block on it; the errors.log line says so", async () => {
+  const { writeFileSync, chmodSync } = await import("node:fs");
+  const env = sandbox();
+  mkdirSync(join(env.HOME, ".claude"), { recursive: true });
+  writeFileSync(join(env.HOME, ".claude", "ctx-watch.json"), JSON.stringify({ checks: { "consult-history": "block" } }));
+  play(env, [["prompt", PROMPT, "t1"]]);
+  const log = join(env.XDG_STATE_HOME, "ctx-watch", "codex-tools", `${SID}.jsonl`);
+  chmodSync(log, 0o400);
+  try {
+    // The search this turn made could not be recorded.
+    assert.equal(spawnHook("codex-tool-log.mjs", { ...mainRec("009").payload, session_id: SID, turn_id: "t1", tool_name: "mcp__ctx__search", tool_input: { query: "cache" }, tool_use_id: "exec-search" }, env).status, 0);
+  } finally {
+    chmodSync(log, 0o600);
+  }
+  const r = stop(env, PHRASE);
+  assert.deepEqual([r.status, r.stdout, r.stderr], [0, "", ""]);
+  assert.match(readFileSync(join(env.XDG_STATE_HOME, "ctx-watch", "errors.log"), "utf8"), /incomplete/);
+});

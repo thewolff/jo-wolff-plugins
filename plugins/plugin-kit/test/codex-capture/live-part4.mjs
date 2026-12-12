@@ -13,10 +13,12 @@
 // this worktree into the throwaway home and installed from a marketplace there, one check at a
 // time (`codex plugin remove` / `add`), so each check sees only the plugins it names.
 //
-// The evidence dir gets one line per check in results.jsonl ({ check, expect, pass, detail }) and
-// a summary in results.md. Only booleans, counts and the matched marker text are written: no
-// transcript, no model output, no login value. Exit 0 when every check passes, 3 when any fails,
-// 1 or 2 on a setup fault (named on stderr).
+// The evidence dir gets one line per check in results.jsonl ({ check, expect, result, detail }) and
+// a summary in results.md. A row passes only on the specific evidence it names, read by
+// live-evidence.mjs from the session's rollout or the plugin's tool log; a row whose session failed
+// is "unknown: session failed", never pass (R24). Only verdicts and counts are written: no
+// transcript, no model output, no login value. Exit 0 when every row passes, 3 otherwise, 1 or 2 on
+// a setup fault (named on stderr).
 
 if (process.env.NODE_TEST_CONTEXT) process.exit(0);
 
@@ -25,6 +27,7 @@ import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSyn
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { developerMessages, recordedCall, restoredAfterCompaction, skillRead, toolCallInputs, verdict } from "./live-evidence.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const WORKTREE = resolve(HERE, "..", "..", "..", "..");
@@ -131,39 +134,16 @@ function rolloutText(thread) {
   return found.join("\n");
 }
 
-/** The developer-message text of a rollout: where Codex puts hook additionalContext (U1 results). */
-function developerText(rollout) {
-  const texts = [];
-  for (const line of rollout.split("\n")) {
-    let e;
-    try { e = JSON.parse(line); } catch { continue; }
-    const p = e?.payload;
-    if (p?.type === "message" && p.role === "developer") for (const c of p.content ?? []) if (typeof c?.text === "string") texts.push(c.text);
-  }
-  return texts.join("\n");
-}
-
-/** The tool-call inputs of a rollout (code-mode exec text and function-call arguments). */
-function toolCallText(rollout) {
-  const texts = [];
-  for (const line of rollout.split("\n")) {
-    let e;
-    try { e = JSON.parse(line); } catch { continue; }
-    const p = e?.payload;
-    if (p?.type === "custom_tool_call" && typeof p.input === "string") texts.push(p.input);
-    if (p?.type === "function_call" && typeof p.arguments === "string") texts.push(p.arguments);
-  }
-  return texts.join("\n");
-}
-
 const results = [];
-function record(check, expect, pass, detail) {
-  const row = { check, expect, pass: Boolean(pass), detail };
+/** One row: `result` is "pass" or "fail" only on the evidence it names, else "unknown: session failed" (verdict). */
+function record(check, expect, sessions, evidenceHolds, detail) {
+  const row = { check, expect, result: verdict(sessions, evidenceHolds), detail };
   results.push(row);
   appendFileSync(join(out, "results.jsonl"), `${JSON.stringify(row)}\n`);
-  console.error(`live-part4: ${row.pass ? "PASS" : "FAIL"} ${check}: ${detail}`);
+  console.error(`live-part4: ${row.result} ${check}: ${detail}`);
 }
-const sessionNote = (s) => `thread ${s.thread ? "found" : "missing"}, exit ${s.code}${s.timedOut ? " (timed out)" : ""}`;
+const sessionNote = (s) => (s ? `thread ${s.thread ? "found" : "missing"}, exit ${s.code}${s.timedOut ? " (timed out)" : ""}` : "not run");
+const inContext = (s, marker) => developerMessages(s.rollout).some((m) => m.includes(marker));
 
 // --- Checks ----------------------------------------------------------------------------------
 // U4: each injector's marker reaches the context with its plugin installed, and not without it.
@@ -173,46 +153,48 @@ const INJECTORS = [
   { plugin: "coordinator", marker: "The system clock reads" },
   { plugin: "ask-graham", marker: "ask-graham (intensity every-idea)" },
 ];
+const INJECT_PROMPT = "Should we build a small cache for the build step? Reply with exactly: ok";
 
 function injectorChecks() {
   only([]);
-  const none = exec("injectors-none", "Reply with exactly: ok");
-  const noneText = developerText(none.rollout);
+  const none = exec("injectors-none", INJECT_PROMPT);
   for (const { plugin, marker } of INJECTORS) {
     only([plugin]);
-    const s = exec(`inject-${plugin}`, "Should we build a small cache for the build step? Reply with exactly: ok");
-    const dev = developerText(s.rollout);
-    record(`U4 injector ${plugin}`, `"${marker}" in the session context with ${plugin} installed, and not without it`, s.thread && dev.includes(marker) && !noneText.includes(marker), `${sessionNote(s)}; with: ${dev.includes(marker)}; without: ${noneText.includes(marker)}`);
+    const s = exec(`inject-${plugin}`, INJECT_PROMPT);
+    const withIt = inContext(s, marker);
+    const without = inContext(none, marker);
+    record(`U4 injector ${plugin}`, `"${marker}" in a developer message with ${plugin} installed, and not without it`, [s, none], withIt && !without, `with: ${sessionNote(s)}, marker ${withIt}; without: ${sessionNote(none)}, marker ${without}`);
   }
   // brb: the `brb` prompt is answered with a UserPromptSubmit block that starts the hold.
   only(["brb"]);
   const b = exec("inject-brb", "brb");
   const away = b.thread ? existsSync(join(xdg.XDG_STATE_HOME, "brb", b.thread, "away.json")) : false;
-  record("U4 injector brb", "the `brb` prompt starts a hold (brb's UserPromptSubmit ran on Codex and its block was applied)", away, `${sessionNote(b)}; away.json: ${away}`);
+  record("U4 injector brb", "brb's away.json for this session (its UserPromptSubmit hook ran on Codex)", [b], away, `${sessionNote(b)}; away.json ${away}`);
 }
 
-// R14 (part 3): one live call with only <plugin> installed writes one line to its Codex tool log.
+// R14 (part 3): one live call with only <plugin> installed writes its tool-call line.
 const RECORDERS = ["output-types", "ctx-watch", "brb", "ask-graham"];
+const logOf = (plugin, thread) => {
+  const f = thread ? join(xdg.XDG_STATE_HOME, plugin, "codex-tools", `${thread}.jsonl`) : "";
+  return f && existsSync(f) ? readFileSync(f, "utf8") : "";
+};
 function recorderChecks() {
   for (const plugin of RECORDERS) {
     only([plugin]);
     const marker = `live-recorder-${plugin}`;
     const s = exec(`recorder-${plugin}`, `Run the shell command: echo ${marker}\nThen reply with exactly: done`);
-    const log = s.thread ? join(xdg.XDG_STATE_HOME, plugin, "codex-tools", `${s.thread}.jsonl`) : "";
-    const text = log && existsSync(log) ? readFileSync(log, "utf8") : "";
-    const line = text.split("\n").find((l) => l.includes(marker)) ?? "";
-    record(`R14 recorder ${plugin} only`, `${plugin}'s codex-tools/<thread>.jsonl has the call naming ${marker}`, Boolean(line), `${sessionNote(s)}; log ${text ? "present" : "absent"}; line ${line ? "found" : "missing"}`);
+    const line = recordedCall(logOf(plugin, s.thread), marker);
+    record(`R14 recorder ${plugin} only`, `a tool-call line naming ${marker} in ${plugin}'s codex-tools/<thread>.jsonl`, [s], line, `${sessionNote(s)}; line ${line}`);
   }
-  const anyLog = () => RECORDERS.some((p) => existsSync(join(xdg.XDG_STATE_HOME, p, "codex-tools")) && readdirSync(join(xdg.XDG_STATE_HOME, p, "codex-tools")).some((f) => f.includes(lastThread)));
-  let lastThread = "";
+  // The controls: the same shell call ran (it is in the rollout), and no recorder wrote it.
+  const ran = (s, marker) => toolCallInputs(s.rollout).some((t) => t.includes(marker));
+  const anyLine = (s, marker) => RECORDERS.some((p) => recordedCall(logOf(p, s.thread), marker));
   only([]);
   const none = exec("recorder-none", "Run the shell command: echo live-recorder-none\nThen reply with exactly: done");
-  lastThread = none.thread ?? "no-thread";
-  record("R14 control: no plugin installed", "no codex-tools line for this session", none.thread && !anyLog(), `${sessionNote(none)}`);
+  record("R14 control: no plugin installed", "the call is in the rollout and no recorder has a line for it", [none], ran(none, "live-recorder-none") && !anyLine(none, "live-recorder-none"), `${sessionNote(none)}; call in rollout ${ran(none, "live-recorder-none")}`);
   only(["output-types"]);
   const untrusted = exec("recorder-untrusted", "Run the shell command: echo live-recorder-untrusted\nThen reply with exactly: done", { trusted: false });
-  lastThread = untrusted.thread ?? "no-thread";
-  record("R14 control: output-types installed, hooks not trusted", "no codex-tools line for this session (the line comes from the hook, nothing else)", untrusted.thread && !anyLog(), `${sessionNote(untrusted)}`);
+  record("R14 control: output-types installed, hooks not trusted", "the call is in the rollout and no recorder has a line for it (the line comes from the hook)", [untrusted], ran(untrusted, "live-recorder-untrusted") && !anyLine(untrusted, "live-recorder-untrusted"), `${sessionNote(untrusted)}; call in rollout ${ran(untrusted, "live-recorder-untrusted")}`);
 }
 
 // U5: a Codex compaction, after which continuity's restored snapshot is in the context.
@@ -220,13 +202,13 @@ function compactionCheck() {
   only(["continuity"]);
   const first = exec("compact", "Run the shell command: seq 1 4000\nThen reply with exactly: live-compact-1", { config: [`model_auto_compact_token_limit=${COMPACT_LIMIT}`] });
   const second = first.thread ? exec("compact-2", "Run the shell command: seq 4001 8000\nThen reply with exactly: live-compact-2", { resume: first.thread, config: [`model_auto_compact_token_limit=${COMPACT_LIMIT}`] }) : null;
-  const text = developerText(rolloutText(first.thread ?? "no-thread"));
   const marker = "Session state (auto-captured before compaction)";
-  record("U5 continuity compaction", `"${marker}" in the context after a Codex compaction`, text.includes(marker), `${sessionNote(first)}; resumed: ${second ? sessionNote(second) : "not run"}; marker: ${text.includes(marker)}`);
+  const restored = restoredAfterCompaction(rolloutText(first.thread ?? "no-thread"), marker);
+  record("U5 continuity compaction", `a compaction in the rollout, then "${marker}" in a developer message`, [first, second], restored, `first: ${sessionNote(first)}; resumed: ${sessionNote(second)}; restored ${restored}`);
 }
 
 // U4 skills: every plugin skill is listed; one per plugin, and every skill with frontmatter keys
-// beyond name and description, is loaded by name (its SKILL.md read in a tool call).
+// beyond name and description, is loaded by name (its SKILL.md read by a reader command).
 function skills() {
   const list = [];
   for (const p of PLUGINS) {
@@ -246,15 +228,16 @@ function skillChecks() {
   const all = skills();
   only([...new Set(all.map((s) => s.plugin))]);
   const pi = run(CODEX, ["debug", "prompt-input", "list your skills"], { cwd: repo, allowFail: true });
-  const listing = pi.stdout ?? "";
-  for (const s of all) record(`U4 skill listed ${s.plugin}/${s.skill}`, "the skill's name is in Codex's prompt input", listing.includes(s.skill), `prompt-input exit ${pi.status}; listed: ${listing.includes(s.skill)}`);
+  // The listing counts only when prompt-input succeeded: a listing that failed is no session.
+  const listing = { thread: pi.status === 0 && (pi.stdout ?? "").trim() ? "prompt-input" : null, code: pi.status };
+  for (const s of all) record(`U4 skill listed ${s.plugin}/${s.skill}`, "the skill's name in a successful `codex debug prompt-input`", [listing], (pi.stdout ?? "").includes(s.skill), `prompt-input exit ${pi.status}`);
   const firstOf = new Set();
   const invoke = all.filter((s) => s.extra || (!firstOf.has(s.plugin) && firstOf.add(s.plugin)));
   for (const s of invoke) {
     only([s.plugin]);
     const r = exec(`skill-${s.plugin}-${s.skill}`, `Load the skill named ${s.skill} by reading its SKILL.md file, then reply with exactly: loaded`);
-    const read = toolCallText(r.rollout).includes(`${s.skill}/SKILL.md`);
-    record(`U4 skill loaded ${s.plugin}/${s.skill}${s.extra ? " (extra frontmatter keys)" : ""}`, "a tool call in the session reads the skill's SKILL.md", read, `${sessionNote(r)}; read: ${read}`);
+    const read = skillRead(r.rollout, s.skill);
+    record(`U4 skill loaded ${s.plugin}/${s.skill}${s.extra ? " (extra frontmatter keys)" : ""}`, "a tool call reads the skill's SKILL.md with a reader command", [r], read, `${sessionNote(r)}; read ${read}`);
   }
   only([]);
 }
@@ -271,7 +254,7 @@ injectorChecks();
 recorderChecks();
 compactionCheck();
 skillChecks();
-const failed = results.filter((r) => !r.pass);
-writeFileSync(join(out, "results.md"), [`# Codex parity part 4 live checks (${WANT_VERSION})`, "", "| check | expect | result | detail |", "|---|---|---|---|", ...results.map((r) => `| ${r.check} | ${r.expect.replace(/\|/g, "\\|")} | ${r.pass ? "pass" : "FAIL"} | ${r.detail.replace(/\|/g, "\\|")} |`), "", `${results.length - failed.length} of ${results.length} passed.`, ""].join("\n"));
-console.log(`live-part4: ${results.length - failed.length} of ${results.length} checks passed; evidence in ${out}`);
-process.exit(failed.length ? 3 : 0);
+const passed = results.filter((r) => r.result === "pass").length;
+writeFileSync(join(out, "results.md"), [`# Codex parity part 4 live checks (${WANT_VERSION})`, "", "A row passes only on the evidence it names; a row whose session failed is `unknown: session failed`.", "", "| check | evidence | result | detail |", "|---|---|---|---|", ...results.map((r) => `| ${r.check} | ${r.expect.replace(/\|/g, "\\|")} | ${r.result} | ${r.detail.replace(/\|/g, "\\|")} |`), "", `${passed} of ${results.length} passed.`, ""].join("\n"));
+console.log(`live-part4: ${passed} of ${results.length} checks passed; evidence in ${out}`);
+process.exit(passed === results.length ? 0 : 3);

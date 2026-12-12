@@ -16,6 +16,7 @@ once when `NODE_TEST_CONTEXT` is set; `analyze.mjs` and `redact.mjs` only export
 | `redact.mjs` | redaction by key and pattern, the login's own values removed wherever they appear, and `scrubSecrets` for `dispose` |
 | `record.mjs` | the probe plugin's hook command: saves each payload, its environment's plugin-root variables, and a copy of the transcript, then returns the output the capture assigned to that event |
 | `live-part4.mjs` | the live checks of plan part 4 (U4 injectors and skills, U5 compaction) and part 3's R14 (each recorder in a real session), run only by the handed-over `codex-part4-live.zsh`; `smoke` runs one turn with no plugin and prints the thread id, `run --out <dir>` installs one plugin at a time and writes pass or fail per check (no transcripts) to `results.md` and `results.jsonl`, exit 3 when any check fails |
+| `live-evidence.mjs` | pure readers `live-part4.mjs` judges each row by: developer messages, a reader command on a SKILL.md, a compaction then a restore, a recorded tool-call line; a row whose session failed is `unknown: session failed` |
 | `mcp-echo.mjs` | a stdio MCP server with one read-only tool, `probe_echo`; saves every request Codex sends it, `_meta` included |
 
 It needs a logged-in Codex home that is not `~/.codex`. The handed-over runner,

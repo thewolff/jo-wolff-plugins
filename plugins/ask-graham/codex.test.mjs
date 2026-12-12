@@ -82,3 +82,27 @@ test("Claude Code: the recorder writes nothing and the Stop check reads the tran
   hook("codex-tool-log.mjs", PROMPT, { ...env, CLAUDE_PLUGIN_ROOT: "<plugin-root>" });
   assert.equal(existsSync(join(env.XDG_STATE_HOME, "ask-graham", "codex-tools")), false);
 });
+
+test("Codex (R22): a shell command that only names the skill file (echo) is not a skill read, so no block; sed, cat and head reading it are", () => {
+  for (const [command, blocks] of [
+    ["echo /tmp/plugins/ask-graham/skills/ask-graham/SKILL.md", false],
+    ["ls -l /opt/plugins/ask-graham/skills/ask-graham/SKILL.md", false],
+    ["sed -n 1,200p /opt/plugins/ask-graham/skills/ask-graham/SKILL.md", true],
+    ["cd /opt && cat plugins/ask-graham/skills/ask-graham/SKILL.md", true],
+    ["head -50 '/opt/plugins/ask-graham/skills/ask-graham/SKILL.md'", true],
+  ]) {
+    const { env } = sandbox();
+    hook("codex-tool-log.mjs", PROMPT, codexEnv(env));
+    hook("codex-tool-log.mjs", { ...SKILL_READ, tool_input: { command } }, codexEnv(env));
+    const r = stop(codexEnv(env), "Looked into it; here is a summary.");
+    assert.equal(r.status, blocks ? 2 : 0, `${command}: ${r.stderr}`);
+  }
+});
+
+test("Codex (R23): with no prompt recorded for this turn, the turn has no observed opener and nothing is blocked; the fault says so", () => {
+  const { env } = sandbox();
+  hook("codex-tool-log.mjs", SKILL_READ, codexEnv(env));
+  const r = stop(codexEnv(env), "Looked into it; here is a summary.");
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(JSON.parse(r.stdout).systemMessage, /no prompt was recorded/);
+});

@@ -111,21 +111,37 @@ export function writeFindings(reply, { sessionId, cwd, env = process.env, home =
  * Codex: the turn `turnId` as transcript entries checkStop reads, built from ask-graham's Codex
  * tool log (lib/harness.mjs; hooks/codex-tool-log.mjs records it). The turn's recorded prompt is
  * the opener, with the turn id as its id, so the once-per-turn record works as on Claude Code;
- * each call of that turn follows as an assistant tool_use. A shell call also yields a Read of every
- * `.md` path its command names, since Codex reads a skill's SKILL.md with a shell command. Null when
- * there is no log. Codex's own transcript has no turn checkStop can find (codex.test.mjs).
+ * each call of that turn follows as an assistant tool_use. A shell call that reads a file (its
+ * command, or one `&&`, `;` or `|` segment of it, starts with a reader such as cat or sed) also
+ * yields a Read of every `.md` path that segment names, since Codex reads a skill's SKILL.md with a
+ * shell command; a command that only names the path (echo, ls) is not a read (R22). Null when
+ * there is no log; `{ noOpener: true }` when the log has no prompt for this turn, so there is no
+ * observed opener to judge (R23). Codex's own transcript has no turn checkStop can find.
  */
+const READERS = new Set(["cat", "sed", "head", "tail", "less", "more", "nl", "bat", "awk", "grep", "rg", "view"]);
+function shellReads(command) {
+  const paths = [];
+  for (const segment of command.split(/&&|\|\||;|\|/)) {
+    const words = segment.trim().split(/\s+/).map((w) => w.replace(/^['"]|['"]$/g, ""));
+    if (!READERS.has((words[0] ?? "").split("/").pop())) continue;
+    for (const w of words.slice(1)) if (/\.md$/.test(w)) paths.push(w);
+  }
+  return paths;
+}
+
 export function codexEntries(sessionId, turnId, env = process.env) {
   const calls = toolHistory("ask-graham", sessionId, { env, turnId });
   const prompts = promptHistory("ask-graham", sessionId, { env });
   if (calls === null && prompts === null) return null;
-  const prompt = (prompts ?? []).find((p) => p.turn_id === turnId)?.prompt ?? "";
+  const opened = (prompts ?? []).find((p) => p.turn_id === turnId);
+  if (!opened) return { noOpener: true };
+  const prompt = opened.prompt ?? "";
   const entries = [{ type: "user", uuid: turnId, parentUuid: null, message: { role: "user", content: prompt } }];
   const add = (block) => entries.push({ type: "assistant", uuid: `${turnId}:${entries.length}`, parentUuid: entries.at(-1).uuid, message: { role: "assistant", content: [block] } });
   for (const c of calls ?? []) {
     add({ type: "tool_use", name: c.tool_name, input: c.tool_input && typeof c.tool_input === "object" ? c.tool_input : { value: c.tool_input } });
     const command = shellCommand(c);
-    for (const path of command ? command.match(/[^\s"'`]+\.md\b/g) ?? [] : []) add({ type: "tool_use", name: "Read", input: { file_path: path } });
+    for (const path of command ? shellReads(command) : []) add({ type: "tool_use", name: "Read", input: { file_path: path } });
   }
   return entries;
 }
@@ -163,6 +179,10 @@ export function handle(input, opts = {}) {
     entries = typeof input.turn_id === "string" ? codexEntries(sessionId, input.turn_id, env) : null;
     if (entries === null) {
       fault(`no Codex tool log for this session or no turn_id in the payload, so the Stop check did not run`);
+      return null;
+    }
+    if (entries.noOpener) {
+      fault(`no prompt was recorded for this Codex turn, so it has no observed opener and the Stop check did not run`);
       return null;
     }
   } else {
