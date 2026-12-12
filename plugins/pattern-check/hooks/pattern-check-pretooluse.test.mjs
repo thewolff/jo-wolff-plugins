@@ -376,3 +376,25 @@ test("Codex apply_patch whose patch names no file is neither counted nor denied 
     assert.notEqual(f.decision(out), "deny", JSON.stringify(tool_input));
   }
 });
+
+test("R28 Codex apply_patch: with the settings file unreadable, the patch is neither denied nor counted and the fault is reported; Claude's Edit keeps its baseline (defaults, deny at 3)", async (t) => {
+  const { chmodSync } = await import("node:fs");
+  const f = fixture(t);
+  f.setRepo(JSON.stringify({ threshold: 7 }));
+  assert.equal(f.call(patch(f, ["a.ts", "b.ts", "c.ts"])), null, "readable settings: threshold 7 allows three files");
+  const g = fixture(t);
+  g.setRepo(JSON.stringify({ threshold: 7 }));
+  chmodSync(join(g.repo, ".pattern-check.json"), 0o000);
+  try {
+    const out = g.call(patch(g, ["a.ts", "b.ts", "c.ts"]));
+    assert.notEqual(g.decision(out), "deny");
+    assert.match(out?.systemMessage ?? "", /pattern-check/);
+    assert.equal(existsSync(paths.session(g.sd, SESSION)), false, "nothing counted");
+    // Claude Code's path keeps its baseline: the fault falls back to the defaults.
+    assert.notEqual(g.decision(g.call(g.edit("a.ts"))), "deny");
+    assert.notEqual(g.decision(g.call(g.edit("b.ts"))), "deny");
+    assert.equal(g.decision(g.call(g.edit("c.ts"))), "deny");
+  } finally {
+    chmodSync(join(g.repo, ".pattern-check.json"), 0o600);
+  }
+});

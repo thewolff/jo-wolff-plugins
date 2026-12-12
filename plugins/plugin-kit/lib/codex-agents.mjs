@@ -36,17 +36,43 @@ function tomlString(s) {
   return `${out}"`;
 }
 
+/**
+ * One frontmatter value read as a YAML scalar, or an error naming the file. Only the forms whose
+ * meaning is unambiguous on one line are read: a plain scalar, a single-quoted string ('' for a
+ * quote) and a double-quoted string (JSON escapes). Anything else, an empty value, a block scalar
+ * (> or |), a flow collection, an anchor, alias or tag, a value continued on the next line, or a
+ * plain scalar holding ": " or " #", is refused rather than guessed (R27).
+ */
+function yamlScalar(fm, key, file) {
+  const lines = fm.split("\n");
+  const at = lines.findIndex((l) => l.startsWith(`${key}:`));
+  if (at === -1) throw new Error(`${file}: frontmatter has no ${key}`);
+  if (/^[ \t]/.test(lines[at + 1] ?? "")) throw new Error(`${file}: ${key} continues on the next line; write it on one line`);
+  const raw = lines[at].slice(key.length + 1).trim();
+  const refuse = (why) => new Error(`${file}: ${key} ${why}`);
+  let value;
+  if (raw.startsWith('"')) {
+    if (raw.length < 2 || !raw.endsWith('"')) throw refuse("is an unterminated double-quoted string");
+    try { value = JSON.parse(raw); } catch { throw refuse("uses a double-quoted escape this generator does not read"); }
+  } else if (raw.startsWith("'")) {
+    const inner = raw.slice(1, -1);
+    if (raw.length < 2 || !raw.endsWith("'") || /(^|[^'])'(?!')/.test(inner.replace(/''/g, ""))) throw refuse("is not a single-quoted string");
+    value = inner.replace(/''/g, "'");
+  } else {
+    if (/^[>|[\]{}&*!%@`#,?:-]/.test(raw)) throw refuse(`starts with ${JSON.stringify(raw[0] ?? "")}, a YAML form this generator does not read`);
+    if (/: | #|:$/.test(raw)) throw refuse('holds ": " or " #", which plain YAML does not allow; quote it');
+    value = raw;
+  }
+  if (!value.trim()) throw refuse("is empty");
+  return value;
+}
+
 /** The TOML for one agent .md's text; `file` names it in an error. */
 export function agentToml(text, file) {
   const m = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(String(text));
   if (!m) throw new Error(`${file}: no frontmatter block`);
-  const field = (k) => {
-    const v = new RegExp(`^${k}:[ \\t]*(.*)$`, "m").exec(m[1])?.[1].trim() ?? "";
-    if (!v) throw new Error(`${file}: frontmatter has no ${k}`);
-    return v;
-  };
-  const name = field("name");
-  const description = field("description");
+  const name = yamlScalar(m[1], "name", file);
+  const description = yamlScalar(m[1], "description", file);
   const body = m[2].trim();
   if (!body) throw new Error(`${file}: no instructions after the frontmatter`);
   return [
@@ -67,8 +93,11 @@ export function generateAgents(repo, out = join(repo, AGENT_OUT)) {
       const toml = agentToml(readFileSync(join(repo, rel), "utf8"), rel);
       const name = /^name = "(.*)"$/m.exec(toml)[1];
       if (!/^[A-Za-z0-9_-]+$/.test(name)) throw new Error(`${rel}: name ${JSON.stringify(name)} is not a plain file name`);
-      if (files.some((x) => x.name === name)) throw new Error(`${rel}: a second agent named ${name}`);
-      files.push({ name, toml });
+      // Names that differ only in case are one file on a case-insensitive volume (R29): refused
+      // here, before the staged folder is emptied.
+      const same = files.find((x) => x.name.toLowerCase() === name.toLowerCase());
+      if (same) throw new Error(`${rel}: agent ${name} would be the same file as ${same.name} (${same.rel}) on a case-insensitive volume`);
+      files.push({ name, toml, rel });
     }
   }
   rmSync(out, { recursive: true, force: true });

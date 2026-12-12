@@ -105,6 +105,9 @@ export function handle(input, opts = {}) {
     // (lib/harness.mjs filesTouched). A patch naming no file is ambiguous: neither counted nor denied.
     const named = filesTouched(input);
     if (!named || named.length === 0) return warn(warnings);
+    // A settings file that could not be read leaves the threshold unknown on this path (R28): the
+    // patch is neither counted nor denied, and the fault is reported (AGENTS.md item 6).
+    if (config.faults.length) return warn(warnings);
     candidates = named.map((p) => normalizePath(p, ctx.cwd));
     blocked = `apply_patch ${candidates.join(", ")}`;
   } else if (tool === "Bash") {
