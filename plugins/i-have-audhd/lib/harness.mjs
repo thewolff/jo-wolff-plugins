@@ -180,6 +180,22 @@ const PERMISSION_DECISION = ["behavior", "interrupt", "message", "updatedInput",
 const DECISIONS = { PreToolUse: ["block"], PostToolUse: ["block"], UserPromptSubmit: ["block"], Stop: ["block"], SubagentStop: ["block"] };
 
 /**
+ * The one file a shell command reads, when the whole command is unambiguously a plain read of one
+ * file: `cat|head|tail|nl|less|more|bat`, then only option words (`-n`, `-50`, `-n 20`), then one
+ * path; or `sed -n <lines>p <path>`. The path may be wrapped in single or double quotes. Anything
+ * else (a comment, a chain or pipe, a substitution, a redirect, an echo, a second file) is null:
+ * text that only might be a read is not one (AGENTS.md item 6, manager's ruling on R22/R24).
+ */
+export function plainFileRead(command) {
+  if (typeof command !== "string") return null;
+  const c = command.trim();
+  if (/[;&|`$<>#\\\n(){}*?]/.test(c.replace(/'[^']*'|"[^"$`\\]*"/g, "''"))) return null;
+  const path = String.raw`('[^']+'|"[^"$\`\\]+"|[^\s'"]+)`;
+  const m = new RegExp(String.raw`^(?:(?:cat|head|tail|nl|less|more|bat)(?:\s+-[A-Za-z0-9]+(?:\s+\d+)?)*|sed\s+-n\s+'?\d+(?:,\d+)?p'?)\s+${path}$`).exec(c);
+  return m ? m[1].replace(/^(['"])(.*)\1$/, "$2") : null;
+}
+
+/**
  * What a hook prints and how it exits on Codex, for its answer `out` to `event` (plan U5):
  * `{ stdout, stderr, code }`. A Stop or SubagentStop block, `decision: "block"` or (Stop having
  * no hookSpecificOutput on Codex) a continuation in `hookSpecificOutput.additionalContext`, is

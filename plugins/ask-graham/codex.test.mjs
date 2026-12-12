@@ -83,13 +83,19 @@ test("Claude Code: the recorder writes nothing and the Stop check reads the tran
   assert.equal(existsSync(join(env.XDG_STATE_HOME, "ask-graham", "codex-tools")), false);
 });
 
-test("Codex (R22): a shell command that only names the skill file (echo) is not a skill read, so no block; sed, cat and head reading it are", () => {
+test("Codex (R22): only a plain reader command whose one file argument is the skill file is a read; a comment, an echo, a chain or a substitution is not, so no block", () => {
   for (const [command, blocks] of [
     ["echo /tmp/plugins/ask-graham/skills/ask-graham/SKILL.md", false],
     ["ls -l /opt/plugins/ask-graham/skills/ask-graham/SKILL.md", false],
     ["sed -n 1,200p /opt/plugins/ask-graham/skills/ask-graham/SKILL.md", true],
-    ["cd /opt && cat plugins/ask-graham/skills/ask-graham/SKILL.md", true],
     ["head -50 '/opt/plugins/ask-graham/skills/ask-graham/SKILL.md'", true],
+    ["cat /opt/plugins/ask-graham/skills/ask-graham/SKILL.md", true],
+    // Ambiguous text is not a read (manager's ruling, AGENTS.md item 6): no block.
+    ["cat /dev/null # /tmp/plugins/ask-graham/skills/ask-graham/SKILL.md", false],
+    ["echo cat /opt/plugins/ask-graham/skills/ask-graham/SKILL.md", false],
+    ["cd /opt && cat plugins/ask-graham/skills/ask-graham/SKILL.md", false],
+    ["cat /opt/plugins/ask-graham/skills/ask-graham/SKILL.md | head -1", false],
+    ["cat \"$(echo /opt/plugins/ask-graham/skills/ask-graham/SKILL.md)\"", false],
   ]) {
     const { env } = sandbox();
     hook("codex-tool-log.mjs", PROMPT, codexEnv(env));

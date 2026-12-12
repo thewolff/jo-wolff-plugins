@@ -10,7 +10,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { developerMessages, recordedCall, restoredAfterCompaction, skillRead, verdict } from "./codex-capture/live-evidence.mjs";
+import { developerMessages, recordedCall, restoredAfterCompaction, skillRead, skillVerdict, verdict } from "./codex-capture/live-evidence.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const RUN2 = join(HERE, "fixtures", "codex-0.175.0-run2", "records");
@@ -24,12 +24,45 @@ test("developerMessages: the captured SessionStart additionalContext is a develo
   assert.ok(developerMessages(OUTPUTS).some((m) => m.includes(text)), text);
 });
 
-test("skillRead: a reader command on the path is a read; echo, ls or a bare mention is not", () => {
-  const call = (cmd) => JSON.stringify({ type: "response_item", payload: { type: "custom_tool_call", name: "exec", input: `await tools.exec_command({cmd:${JSON.stringify(cmd)}})` } });
-  assert.equal(skillRead(call("sed -n 1,200p /x/skills/ask-graham/SKILL.md"), "ask-graham"), true);
-  assert.equal(skillRead(call("cat '/x/skills/ask-graham/SKILL.md'"), "ask-graham"), true);
-  for (const cmd of ["echo /x/skills/ask-graham/SKILL.md", "ls -l /x/skills/ask-graham/SKILL.md", "sed -n 1p /x/skills/other/SKILL.md"]) assert.equal(skillRead(call(cmd), "ask-graham"), false, cmd);
+test("skillRead: only a structured shell call whose whole command is a plain reader on the skill file; code-mode text, comments, echoes and chains are not observed", () => {
+  const fn = (cmd) => JSON.stringify({ type: "response_item", payload: { type: "function_call", name: "exec_command", arguments: JSON.stringify({ cmd }) } });
+  const code = (cmd) => JSON.stringify({ type: "response_item", payload: { type: "custom_tool_call", name: "exec", input: `await tools.exec_command({cmd:${JSON.stringify(cmd)}})` } });
+  assert.equal(skillRead(fn("sed -n 1,200p /x/skills/ask-graham/SKILL.md"), "ask-graham"), true);
+  assert.equal(skillRead(fn("cat '/x/skills/ask-graham/SKILL.md'"), "ask-graham"), true);
+  for (const cmd of ["echo cat /x/skills/ask-graham/SKILL.md", "cat /dev/null # /x/skills/ask-graham/SKILL.md", "ls -l /x/skills/ask-graham/SKILL.md", "cd /x && cat skills/ask-graham/SKILL.md", "sed -n 1p /x/skills/other/SKILL.md"]) assert.equal(skillRead(fn(cmd), "ask-graham"), false, cmd);
+  assert.equal(skillRead(code("sed -n 1,200p /x/skills/ask-graham/SKILL.md"), "ask-graham"), false, "code-mode text is not a structured record");
   assert.equal(skillRead(OUTPUTS, "ask-graham"), false, "a captured rollout with no skill read");
+});
+
+test("skillVerdict: a row with no observed read is unknown, never pass or fail", () => {
+  assert.equal(skillVerdict([{ thread: "t", code: 0 }], true), "pass");
+  assert.equal(skillVerdict([{ thread: "t", code: 0 }], false), "unknown: skill read not observed");
+  assert.equal(skillVerdict([{ thread: "t", code: 1 }], true), "unknown: session failed");
+});
+
+test("a run whose skill sessions succeed but only echo the skill path credits no skill load", () => {
+  const root = mkdtempSync(join(tmpdir(), "live-part4-echo-"));
+  const bin = join(root, "codex");
+  writeFileSync(bin, `#!/usr/bin/env node
+const fs = require("fs"), p = require("path"), a = process.argv.slice(2), h = process.env.CODEX_HOME;
+if (a[0] === "--version") { console.log("codex-cli 0.175.0"); process.exit(0); }
+if (a[0] !== "exec") process.exit(a[0] === "plugin" ? 0 : 1);
+const thread = require("crypto").randomUUID(), prompt = a.at(-1), rows = [];
+const skill = /Load the skill named ([^ ]+)/.exec(prompt);
+if (skill) for (const cmd of ["echo cat " + skill[1] + "/SKILL.md", "cat /dev/null # " + skill[1] + "/SKILL.md"]) rows.push({ type: "response_item", payload: { type: "function_call", name: "exec_command", arguments: JSON.stringify({ cmd }) } });
+fs.mkdirSync(p.join(h, "sessions"), { recursive: true });
+fs.writeFileSync(p.join(h, "sessions", thread + ".jsonl"), rows.map((r) => JSON.stringify(r)).join(String.fromCharCode(10)));
+console.error("session id: " + thread);
+`);
+  chmodSync(bin, 0o755);
+  mkdirSync(join(root, "codex-home"));
+  mkdirSync(join(root, "real-codex"));
+  const out = join(root, "results");
+  const r = spawnSync(process.execPath, [join(HERE, "codex-capture", "live-part4.mjs"), "run", "--out", out], { env: { PATH: process.env.PATH, HOME: root, CODEX_HOME: join(root, "codex-home"), REAL_CODEX_HOME: join(root, "real-codex"), CAPTURE_CODEX_BIN: bin }, encoding: "utf8", timeout: 120_000 });
+  assert.equal(r.status, 3, r.stderr);
+  const loads = readFileSync(join(out, "results.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((row) => row.check.startsWith("U4 skill loaded"));
+  assert.ok(loads.length >= 10, `${loads.length} load rows`);
+  assert.deepEqual([...new Set(loads.map((row) => row.result))], ["unknown: skill read not observed"]);
 });
 
 test("restoredAfterCompaction: needs a compacted line and then the marker in a developer message", () => {

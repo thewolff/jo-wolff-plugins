@@ -1,7 +1,9 @@
 // live-evidence.mjs — the evidence readers live-part4.mjs judges each live row by (R24: a row
 // passes only on the specific evidence it names, read from the record of the call or event).
 // Pure: text in, verdict out. Tested against the captured Codex 0.175.0 rollouts in
-// ../codex-capture.test.mjs.
+// ../live-part4.test.mjs.
+
+import { plainFileRead } from "../../lib/harness.mjs";
 
 /** Each JSON line of a rollout (or log) text; lines that do not parse are skipped. */
 export function lines(text) {
@@ -40,19 +42,29 @@ export function toolCallInputs(rollout) {
   return out;
 }
 
-const READER = "(?:cat|sed|head|tail|less|more|nl|bat|awk)";
-const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
 /**
- * Whether some tool call read `<skill>/SKILL.md`: the path follows a reader command (cat, sed,
- * head, …) in the same command string, or a file-read tool names it. A command that only mentions
- * the path (echo, ls, a comment) is not a read.
+ * Whether the session holds an unambiguous record of reading `<skill>/SKILL.md`: a structured shell
+ * call (a function_call whose JSON arguments carry `cmd` or `command`) whose whole command is a plain
+ * read of that file (lib/harness.mjs plainFileRead). Code-mode exec text, comments, echoes and chains
+ * are not observed reads (manager's ruling on R24).
  */
 export function skillRead(rollout, skill) {
-  const path = `${escape(skill)}/SKILL\\.md`;
-  const shell = new RegExp(`(?:^|[\\s"'\`;&|(])${READER}\\s[^"\\n\`;&|]*${path}`);
-  const tool = new RegExp(`"(?:path|file_path)"\\s*:\\s*"[^"]*${path}"`);
-  return toolCallInputs(rollout).some((t) => shell.test(t) || tool.test(t));
+  for (const e of lines(rollout)) {
+    const p = e.payload;
+    if (e.type !== "response_item" || p?.type !== "function_call" || typeof p.arguments !== "string") continue;
+    let args;
+    try { args = JSON.parse(p.arguments); } catch { continue; }
+    const cmd = Array.isArray(args?.cmd) ? args.cmd.join(" ") : args?.cmd ?? args?.command;
+    const path = plainFileRead(Array.isArray(cmd) ? cmd.join(" ") : cmd);
+    if (path && (path === `${skill}/SKILL.md` || path.endsWith(`/${skill}/SKILL.md`))) return true;
+  }
+  return false;
+}
+
+/** A skill-load row: "pass" only on an observed read; with none, "unknown: skill read not observed". */
+export function skillVerdict(sessions, observed) {
+  const v = verdict(sessions, observed);
+  return v === "fail" ? "unknown: skill read not observed" : v;
 }
 
 /** Whether a rollout has a compaction (a `compacted` line) followed later by a developer message holding `marker`. */

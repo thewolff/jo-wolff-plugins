@@ -27,7 +27,7 @@ import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSyn
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { developerMessages, recordedCall, restoredAfterCompaction, skillRead, toolCallInputs, verdict } from "./live-evidence.mjs";
+import { developerMessages, recordedCall, restoredAfterCompaction, skillRead, skillVerdict, toolCallInputs, verdict } from "./live-evidence.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const WORKTREE = resolve(HERE, "..", "..", "..", "..");
@@ -136,8 +136,8 @@ function rolloutText(thread) {
 
 const results = [];
 /** One row: `result` is "pass" or "fail" only on the evidence it names, else "unknown: session failed" (verdict). */
-function record(check, expect, sessions, evidenceHolds, detail) {
-  const row = { check, expect, result: verdict(sessions, evidenceHolds), detail };
+function record(check, expect, sessions, evidenceHolds, detail, judge = verdict) {
+  const row = { check, expect, result: judge(sessions, evidenceHolds), detail };
   results.push(row);
   appendFileSync(join(out, "results.jsonl"), `${JSON.stringify(row)}\n`);
   console.error(`live-part4: ${row.result} ${check}: ${detail}`);
@@ -237,7 +237,7 @@ function skillChecks() {
     only([s.plugin]);
     const r = exec(`skill-${s.plugin}-${s.skill}`, `Load the skill named ${s.skill} by reading its SKILL.md file, then reply with exactly: loaded`);
     const read = skillRead(r.rollout, s.skill);
-    record(`U4 skill loaded ${s.plugin}/${s.skill}${s.extra ? " (extra frontmatter keys)" : ""}`, "a tool call reads the skill's SKILL.md with a reader command", [r], read, `${sessionNote(r)}; read ${read}`);
+    record(`U4 skill loaded ${s.plugin}/${s.skill}${s.extra ? " (extra frontmatter keys)" : ""}`, "a structured shell call whose whole command is a plain read of the skill's SKILL.md", [r], read, `${sessionNote(r)}; read observed ${read}`, skillVerdict);
   }
   only([]);
 }
