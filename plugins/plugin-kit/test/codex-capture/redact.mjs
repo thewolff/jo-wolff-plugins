@@ -150,7 +150,11 @@ export function scrubSecrets(dir, secrets, skip = [], { write = true, failures =
   const hit = [];
   const base = realpathSync(dir);
   const walk = (d) => {
-    for (const name of readdirSync(d)) {
+    const names = write ? guardedList(d, d.slice(base.length + 1), failures) : (() => {
+      try { return readdirSync(d); } catch (e) { if (!failures) throw e; failures.push(`${d.slice(base.length + 1) || "."}/ (${e.code ?? e.message})`); return null; }
+    })();
+    if (names === null) return;
+    for (const name of names) {
       const p = join(d, name);
       const st = lstatSync(p);
       if (st.isDirectory()) walk(p);
@@ -207,6 +211,24 @@ export function guardedOverwrite(path, rel, change, failures) {
   } catch (e) {
     failures.push(`${rel} (${e.code ?? e.message})`);
     return false;
+  }
+}
+
+/**
+ * The guard for directories: the names in `dir`, after making it owner-readable, -writable and
+ * -searchable (u+rwx) if it was not (the caller has checked it is inside the throwaway home). A
+ * directory that still cannot be listed is pushed to `failures` as "<rel>/ (<code>)" and null is
+ * returned, so the walk goes on with its siblings; without `failures` the error is thrown.
+ */
+export function guardedList(dir, rel, failures) {
+  try {
+    const st = lstatSync(dir);
+    if ((st.mode & 0o700) !== 0o700) chmodSync(dir, st.mode | 0o700);
+    return readdirSync(dir);
+  } catch (e) {
+    if (!failures) throw e;
+    failures.push(`${rel || "."}/ (${e.code ?? e.message})`);
+    return null;
   }
 }
 

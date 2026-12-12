@@ -38,7 +38,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { analyze, renderCoverage } from "./analyze.mjs";
-import { containsDigest, digestsOf, filesContaining, guardedOverwrite, keepExecLines, makeRedactor, scrubSecrets, secretLeaves } from "./redact.mjs";
+import { containsDigest, digestsOf, filesContaining, guardedList, guardedOverwrite, keepExecLines, makeRedactor, scrubSecrets, secretLeaves } from "./redact.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 // The one place fixtures may be written: this folder's sibling, named for the Codex version.
@@ -341,8 +341,8 @@ else if (cmd === "finalize") {
   const wiped = [];
   const unwiped = failures;
   const wipe = (d) => {
-    let names;
-    try { names = readdirSync(d); } catch (e) { unwiped.push(`${d.slice(home.length + 1) || "."}/ (${e.code ?? e.message})`); return; }
+    const names = guardedList(d, d.slice(home.length + 1), unwiped);
+    if (names === null) return;
     for (const n of names) {
       const p = join(d, n);
       const ls = lstatSync(p);
