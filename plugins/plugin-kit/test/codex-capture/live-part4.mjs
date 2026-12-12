@@ -219,7 +219,8 @@ function skills() {
       if (!existsSync(f)) continue;
       const fm = /^---\n([\s\S]*?)\n---\n/.exec(readFileSync(f, "utf8"))?.[1] ?? "";
       const keys = [...fm.matchAll(/^([A-Za-z_-]+):/gm)].map((m) => m[1]);
-      list.push({ plugin: p, skill: s, extra: keys.some((k) => !["name", "description"].includes(k)) });
+      const nameLine = /^(name:[^\n]*)$/m.exec(fm)?.[1].trim() ?? null;
+      list.push({ plugin: p, skill: s, nameLine, extra: keys.some((k) => !["name", "description"].includes(k)) });
     }
   }
   return list;
@@ -236,8 +237,8 @@ function skillChecks() {
   for (const s of invoke) {
     only([s.plugin]);
     const r = exec(`skill-${s.plugin}-${s.skill}`, `Load the skill named ${s.skill} by reading its SKILL.md file, then reply with exactly: loaded`);
-    const read = skillRead(r.rollout, s.skill);
-    record(`U4 skill loaded ${s.plugin}/${s.skill}${s.extra ? " (extra frontmatter keys)" : ""}`, "a structured shell call whose whole command is a plain read of the skill's SKILL.md", [r], read, `${sessionNote(r)}; read observed ${read}`, skillVerdict);
+    const read = skillRead(r.rollout, s.skill, s.nameLine);
+    record(`U4 skill loaded ${s.plugin}/${s.skill}${s.extra ? " (extra frontmatter keys)" : ""}`, "a plain cat/head/tail/sed -n read of the skill's SKILL.md whose own output holds its name: line", [r], read, `${sessionNote(r)}; read observed ${read}`, skillVerdict);
   }
   only([]);
 }

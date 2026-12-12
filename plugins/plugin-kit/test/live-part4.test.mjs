@@ -24,14 +24,25 @@ test("developerMessages: the captured SessionStart additionalContext is a develo
   assert.ok(developerMessages(OUTPUTS).some((m) => m.includes(text)), text);
 });
 
-test("skillRead: only a structured shell call whose whole command is a plain reader on the skill file; code-mode text, comments, echoes and chains are not observed", () => {
-  const fn = (cmd) => JSON.stringify({ type: "response_item", payload: { type: "function_call", name: "exec_command", arguments: JSON.stringify({ cmd }) } });
-  const code = (cmd) => JSON.stringify({ type: "response_item", payload: { type: "custom_tool_call", name: "exec", input: `await tools.exec_command({cmd:${JSON.stringify(cmd)}})` } });
-  assert.equal(skillRead(fn("sed -n 1,200p /x/skills/ask-graham/SKILL.md"), "ask-graham"), true);
-  assert.equal(skillRead(fn("cat '/x/skills/ask-graham/SKILL.md'"), "ask-graham"), true);
-  for (const cmd of ["echo cat /x/skills/ask-graham/SKILL.md", "cat /dev/null # /x/skills/ask-graham/SKILL.md", "ls -l /x/skills/ask-graham/SKILL.md", "cd /x && cat skills/ask-graham/SKILL.md", "sed -n 1p /x/skills/other/SKILL.md"]) assert.equal(skillRead(fn(cmd), "ask-graham"), false, cmd);
-  assert.equal(skillRead(code("sed -n 1,200p /x/skills/ask-graham/SKILL.md"), "ask-graham"), false, "code-mode text is not a structured record");
-  assert.equal(skillRead(OUTPUTS, "ask-graham"), false, "a captured rollout with no skill read");
+test("skillRead: credited only for a plain cat/head/tail/sed -n read whose own function_call_output holds the skill's name line", () => {
+  const NAME = "name: ask-graham";
+  const call = (cmd, output, id = "call_1") => [
+    JSON.stringify({ type: "response_item", payload: { type: "function_call", name: "exec_command", call_id: id, arguments: JSON.stringify({ cmd }) } }),
+    output === undefined ? "" : JSON.stringify({ type: "response_item", payload: { type: "function_call_output", call_id: id, output } }),
+  ].join("\n");
+  const OK = "---\nname: ask-graham\ndescription: d\n---\n";
+  assert.equal(skillRead(call("sed -n 1,200p /x/skills/ask-graham/SKILL.md", OK), "ask-graham", NAME), true);
+  assert.equal(skillRead(call("cat '/x/skills/ask-graham/SKILL.md'", OK), "ask-graham", NAME), true);
+  // Jo's decision: the call's own result must show the file.
+  assert.equal(skillRead(call("cat /x/skills/ask-graham/SKILL.md", "cat: /x/skills/ask-graham/SKILL.md: No such file or directory"), "ask-graham", NAME), false, "missing file");
+  assert.equal(skillRead(call("less -V /x/skills/ask-graham/SKILL.md", "less 643"), "ask-graham", NAME), false, "less -V");
+  assert.equal(skillRead(call("less /x/skills/ask-graham/SKILL.md", OK), "ask-graham", NAME), false, "pagers do not count");
+  assert.equal(skillRead(call("cat /x/skills/ask-graham/SKILL.md", undefined), "ask-graham", NAME), false, "no output recorded");
+  assert.equal(skillRead(call("cat /x/skills/ask-graham/SKILL.md", "x", "call_1") + "\n" + JSON.stringify({ type: "response_item", payload: { type: "function_call_output", call_id: "call_2", output: OK } }), "ask-graham", NAME), false, "another call's output");
+  for (const cmd of ["echo cat /x/skills/ask-graham/SKILL.md", "cat /dev/null # /x/skills/ask-graham/SKILL.md", "cd /x && cat skills/ask-graham/SKILL.md"]) assert.equal(skillRead(call(cmd, OK), "ask-graham", NAME), false, cmd);
+  const code = JSON.stringify({ type: "response_item", payload: { type: "custom_tool_call", name: "exec", input: "sed -n 1,200p /x/skills/ask-graham/SKILL.md" } });
+  assert.equal(skillRead(code, "ask-graham", NAME), false, "code-mode text is not a structured record");
+  assert.equal(skillRead(OUTPUTS, "ask-graham", NAME), false);
 });
 
 test("skillVerdict: a row with no observed read is unknown, never pass or fail", () => {

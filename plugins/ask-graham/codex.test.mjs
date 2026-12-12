@@ -20,7 +20,9 @@ const mainRec = (n) => JSON.parse(readFileSync(join(RUN2, "main", readdirSync(jo
 const STOP = mainRec("041").payload;
 const PROMPT = mainRec("004").payload;
 const CODEX = { PLUGIN_ROOT: "<plugin-root>", CLAUDE_PLUGIN_ROOT: "<plugin-root>" };
-const SKILL_READ = { ...mainRec("009").payload, tool_use_id: "exec-skill-read", tool_input: { command: "sed -n 1,200p /opt/plugins/ask-graham/skills/ask-graham/SKILL.md" } };
+// A genuine read: the recorded result holds the skill's own frontmatter line (synthetic body).
+const READ_OK = "---\nname: ask-graham\ndescription: synthetic\n---\nbody\n";
+const SKILL_READ = { ...mainRec("009").payload, tool_use_id: "exec-skill-read", tool_input: { command: "sed -n 1,200p /opt/plugins/ask-graham/skills/ask-graham/SKILL.md" }, tool_response: READ_OK };
 
 function sandbox() {
   const base = mkdtempSync(join(tmpdir(), "ask-graham-codex-"));
@@ -102,6 +104,23 @@ test("Codex (R22): only a plain reader command whose one file argument is the sk
     hook("codex-tool-log.mjs", { ...SKILL_READ, tool_input: { command } }, codexEnv(env));
     const r = stop(codexEnv(env), "Looked into it; here is a summary.");
     assert.equal(r.status, blocks ? 2 : 0, `${command}: ${r.stderr}`);
+  }
+});
+
+test("Codex (Jo's decision, check success): a read counts only when its recorded result holds the skill's name line; a missing-file cat and less -V do not; pagers never count", () => {
+  for (const [command, response, blocks] of [
+    ["cat /opt/plugins/ask-graham/skills/ask-graham/SKILL.md", "cat: /opt/plugins/ask-graham/skills/ask-graham/SKILL.md: No such file or directory\n", false],
+    ["less -V /opt/plugins/ask-graham/skills/ask-graham/SKILL.md", "less 643 (PCRE2 regular expressions)\n", false],
+    ["less /opt/plugins/ask-graham/skills/ask-graham/SKILL.md", READ_OK, false],
+    ["nl /opt/plugins/ask-graham/skills/ask-graham/SKILL.md", READ_OK, false],
+    ["cat /opt/plugins/ask-graham/skills/ask-graham/SKILL.md", READ_OK, true],
+    ["head -50 /opt/plugins/ask-graham/skills/ask-graham/SKILL.md", READ_OK, true],
+  ]) {
+    const { env } = sandbox();
+    hook("codex-tool-log.mjs", PROMPT, codexEnv(env));
+    hook("codex-tool-log.mjs", { ...SKILL_READ, tool_input: { command }, tool_response: response }, codexEnv(env));
+    const r = stop(codexEnv(env), "Looked into it; here is a summary.");
+    assert.equal(r.status, blocks ? 2 : 0, `${command} -> ${JSON.stringify(response)}: ${r.stderr}`);
   }
 });
 

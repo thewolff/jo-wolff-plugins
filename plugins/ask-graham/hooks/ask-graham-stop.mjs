@@ -112,12 +112,23 @@ export function writeFindings(reply, { sessionId, cwd, env = process.env, home =
  * tool log (lib/harness.mjs; hooks/codex-tool-log.mjs records it). The turn's recorded prompt is
  * the opener, with the turn id as its id, so the once-per-turn record works as on Claude Code;
  * each call of that turn follows as an assistant tool_use. A shell call whose whole command is a
- * plain read of one file (lib/harness.mjs plainFileRead) also yields a Read of that file, since
- * Codex reads a skill's SKILL.md with a shell command. Text that only might be a read (a comment,
+ * plain read of one file (lib/harness.mjs plainFileRead), and whose own recorded result holds the
+ * shipped skill's `name:` line, also yields a Read of that file, since Codex reads a skill's
+ * SKILL.md with a shell command; a read that failed or printed something else does not. Text that only might be a read (a comment,
  * an echo, a chain, a substitution) is not one, so the check does not block on it (R22). Null when
  * there is no log; `{ noOpener: true }` when the log has no prompt for this turn, so there is no
  * observed opener to judge (R23). Codex's own transcript has no turn checkStop can find.
  */
+/** The shipped skill's `name: <skill>` frontmatter line; a recorded read must show it. */
+const SKILL_NAME_LINE = (() => {
+  try {
+    const text = readFileSync(new URL("../skills/ask-graham/SKILL.md", import.meta.url), "utf8");
+    return /^---\n[\s\S]*?^(name:[^\n]*)$/m.exec(text)?.[1].trim() ?? null;
+  } catch {
+    return null;
+  }
+})();
+
 export function codexEntries(sessionId, turnId, env = process.env) {
   const calls = toolHistory("ask-graham", sessionId, { env, turnId });
   const prompts = promptHistory("ask-graham", sessionId, { env });
@@ -130,8 +141,9 @@ export function codexEntries(sessionId, turnId, env = process.env) {
   for (const c of calls ?? []) {
     add({ type: "tool_use", name: c.tool_name, input: c.tool_input && typeof c.tool_input === "object" ? c.tool_input : { value: c.tool_input } });
     const command = shellCommand(c);
+    // A read counts only when this call's own recorded result shows the skill file (Jo's decision).
     const path = plainFileRead(command);
-    if (path) add({ type: "tool_use", name: "Read", input: { file_path: path } });
+    if (path && SKILL_NAME_LINE && c.response_text.split("\n").some((l) => l.trim() === SKILL_NAME_LINE)) add({ type: "tool_use", name: "Read", input: { file_path: path } });
   }
   return entries;
 }

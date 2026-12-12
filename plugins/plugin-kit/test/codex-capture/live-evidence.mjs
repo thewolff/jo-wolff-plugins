@@ -45,18 +45,27 @@ export function toolCallInputs(rollout) {
 /**
  * Whether the session holds an unambiguous record of reading `<skill>/SKILL.md`: a structured shell
  * call (a function_call whose JSON arguments carry `cmd` or `command`) whose whole command is a plain
- * read of that file (lib/harness.mjs plainFileRead). Code-mode exec text, comments, echoes and chains
- * are not observed reads (manager's ruling on R24).
+ * read of that file (lib/harness.mjs plainFileRead), and whose own function_call_output (same
+ * call_id) holds `nameLine`, the shipped SKILL.md's `name:` line (Jo's decision: check success).
+ * Code-mode exec text, comments, echoes, chains, pagers and failed reads are not observed reads.
  */
-export function skillRead(rollout, skill) {
-  for (const e of lines(rollout)) {
+export function skillRead(rollout, skill, nameLine) {
+  if (typeof nameLine !== "string" || !nameLine) return false;
+  const entries = lines(rollout);
+  const outputs = new Map();
+  for (const e of entries) {
     const p = e.payload;
-    if (e.type !== "response_item" || p?.type !== "function_call" || typeof p.arguments !== "string") continue;
+    if (e.type === "response_item" && p?.type === "function_call_output" && typeof p.call_id === "string") outputs.set(p.call_id, typeof p.output === "string" ? p.output : JSON.stringify(p.output ?? ""));
+  }
+  for (const e of entries) {
+    const p = e.payload;
+    if (e.type !== "response_item" || p?.type !== "function_call" || typeof p.arguments !== "string" || typeof p.call_id !== "string") continue;
     let args;
     try { args = JSON.parse(p.arguments); } catch { continue; }
     const cmd = Array.isArray(args?.cmd) ? args.cmd.join(" ") : args?.cmd ?? args?.command;
     const path = plainFileRead(Array.isArray(cmd) ? cmd.join(" ") : cmd);
-    if (path && (path === `${skill}/SKILL.md` || path.endsWith(`/${skill}/SKILL.md`))) return true;
+    if (!path || !(path === `${skill}/SKILL.md` || path.endsWith(`/${skill}/SKILL.md`))) continue;
+    if ((outputs.get(p.call_id) ?? "").split("\n").some((l) => l.trim() === nameLine)) return true;
   }
   return false;
 }
