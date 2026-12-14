@@ -14,6 +14,12 @@
 //   a sidechain entry. When the window holds no turn opener and did not start at offset 0, the count
 //   is a lower bound (boundaryFound false).
 //
+// BAND REPLIES
+//   Under Band the report lives in a room reply: a `mcp__jam__jam_reply_to_message` call whose
+//   input is { message_id, text } (the shape seen in real Band transcripts; see
+//   test/fixtures/BAND-FIXTURES.md). bandReplies reads the posted ones of the current turn so the
+//   Stop hook can check their text too. Only that exact tool name and only `text` are read.
+//
 // How it fails: a missing or unreadable file is null from readTail and readSession; a torn or
 // non-object line is skipped. Nothing here throws on transcript content.
 
@@ -22,11 +28,15 @@ import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 /** Bytes read from the end of a transcript; the rest of the file is never touched. */
 export const TAIL_BYTES = 16 * 1024 * 1024;
 
+/** The Band room reply tool, the only Band delivery whose text is checked (its input keys: message_id, text). */
+export const BAND_REPLY_TOOL = "mcp__jam__jam_reply_to_message";
+
 /**
  * Tools that dispatch, deliver or keep books rather than check anything: the zero-label rule does
- * not count them as tool calls. A config key, zeroLabelIgnoreTools, replaces the list.
+ * not count them as tool calls. A config key, zeroLabelIgnoreTools, replaces the list. The two
+ * Band tools deliver a reply (or decline to), the same reason SendMessage and SubagentHandback are here.
  */
-export const DEFAULT_IGNORE_TOOLS = Object.freeze(["Agent", "Task", "SendMessage", "TaskStop", "ToolSearch", "Skill", "TodoWrite", "SubagentHandback"]);
+export const DEFAULT_IGNORE_TOOLS = Object.freeze(["Agent", "Task", "SendMessage", "TaskStop", "ToolSearch", "Skill", "TodoWrite", "SubagentHandback", BAND_REPLY_TOOL, "mcp__jam__jam_no_reply"]);
 
 /**
  * The last `maxBytes` of `path` as lines, or null when the file cannot be opened or read. When the
@@ -270,4 +280,22 @@ export function handbackMessage(session) {
     }
   }
   return "";
+}
+
+/**
+ * The Band room replies posted in the current turn, in call order: [{ tool: "jam_reply_to_message", n, text }].
+ * A call counts when its name is exactly BAND_REPLY_TOOL, its input.text is a non-empty string, and
+ * its result is not an error (a denied or failed call was not posted). Sidechain entries are
+ * dropped and calls before the turn's opener are ignored. `n` counts the replies returned, from 1.
+ */
+export function bandReplies(session) {
+  const entries = (session?.entries ?? []).filter((e) => e?.isSidechain !== true);
+  const out = [];
+  for (const call of toolCallsOf(entries.slice(turnStartIndex(entries) + 1))) {
+    if (call.name !== BAND_REPLY_TOOL) continue;
+    if (typeof call.input.text !== "string" || !call.input.text.trim()) continue;
+    if (call.result?.isError) continue;
+    out.push({ tool: "jam_reply_to_message", n: out.length + 1, text: call.input.text });
+  }
+  return out;
 }
