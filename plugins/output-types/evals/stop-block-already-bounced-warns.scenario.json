@@ -1,0 +1,40 @@
+{
+  "$comment": "Stop in block mode with stop_hook_active true (a continuation after a Stop block): the hook stands down and gives the warning, never a second block.",
+  "event": "Stop",
+  "expect": "systemMessage",
+  "reason": "without a receipt that holds",
+  "setup": {
+    "files": {
+      "$XDG_CONFIG_HOME/output-types/config.json": "{\"block\": true}"
+    }
+  },
+  "transcript": [
+    {
+      "type": "user",
+      "message": {
+        "role": "user",
+        "content": "does the handler return early?"
+      }
+    },
+    {
+      "type": "assistant",
+      "message": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "**CLAIM**\nThe handler returns early."
+          }
+        ]
+      }
+    }
+  ],
+  "stdin": {
+    "session_id": "${SESSION_ID}",
+    "transcript_path": "${TRANSCRIPT}",
+    "cwd": "${CWD}",
+    "hook_event_name": "Stop",
+    "stop_hook_active": true,
+    "prompt_id": "p-e1"
+  }
+}

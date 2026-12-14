@@ -1,11 +1,17 @@
 {
-  "$comment": "Every event hooks/hooks.json registers and the outcomes its handler returns. additionalContext counts as systemMessage. unusedPayload names the events whose hook never reads stdin (the gate's visible row does not expect a fault on malformed JSON there). Each event x outcome is proved by one *.scenario.json.",
+  "$comment": "Every event hooks/hooks.json registers and the outcomes its handler returns. additionalContext counts as systemMessage; a Stop `decision: \"block\"` counts as deny (block mode only, off by default). unusedPayload names the events whose hook never reads stdin (the gate's visible row does not expect a fault on malformed JSON there). Each event x outcome is proved by one *.scenario.json.",
   "events": {
     "SessionStart": [
       "systemMessage",
       "silent"
     ],
+    "PreToolUse": [
+      "deny",
+      "systemMessage",
+      "silent"
+    ],
     "Stop": [
+      "deny",
       "systemMessage",
       "silent"
     ],
@@ -17,5 +23,7 @@
   "unusedPayload": [
     "SessionStart"
   ],
-  "manual": []
+  "manual": [
+    "The Band reply gate and the Band text at Stop in a real Band room, with {\"block\": true} in the config file: a reply with a bare **CLAIM** is denied once; the model calls jam_reply_to_message again with fixed text and that reply posts; a second failing reply in the same turn posts, and Stop warns about it. This also settles what no fixture shows: whether a session Band runs loads plugin hooks, and whether its PreToolUse payload carries prompt_id (test/fixtures/cc-band-pretooluse-payload.json is derived, not captured)."
+  ]
 }
