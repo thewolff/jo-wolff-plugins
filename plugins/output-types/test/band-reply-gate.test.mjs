@@ -299,3 +299,15 @@ test("a 200 MiB sparse transcript: the zero-label count still answers inside the
   assertDeny(r);
   assert.ok(r.ms < 4_000, `took ${r.ms} ms`);
 });
+
+test("blocks.log cannot be appended (a directory in its place) but the claim can be created: no deny, the failed-open systemMessage, exit 0; the next reply this turn is allowed", () => {
+  const box = sandbox();
+  const env = blockEnv(box);
+  mkdirSync(join(box.root, "state", "output-types", "blocks.log"), { recursive: true });
+  const r = runGate(box, payload(box), env);
+  assertNoDeny(r);
+  assert.match(r.json.systemMessage, /^output-types PreToolUse failed open: could not record the deny in blocks\.log \(.*\), so this Band reply was allowed$/);
+  assert.equal(claims(box).length, 1);
+  assert.match(box.readErrors(), /PreToolUse output-types PreToolUse failed open: could not record the deny in blocks\.log/);
+  assertSilent(runGate(box, payload(box, { text: "**CLAIM** still bare." }), env));
+});

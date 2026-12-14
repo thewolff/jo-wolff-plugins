@@ -343,3 +343,19 @@ test("judge on plus a blocking finding: the judge is not called and the block st
   assert.ok(existsSync(calls), "the fake judge never ran, so the first assertion proves nothing");
   assert.match(cont.json.systemMessage, /line 5 \*\*CLAIM\*\* "the route returns 404/);
 });
+
+test("blocks.log cannot be appended (a directory in its place) but the claim can be created: no block, the failed-open systemMessage, exit 0; the turn stays used", () => {
+  const box = sandbox();
+  const env = blockEnv(box);
+  mkdirSync(join(box.root, "state", "output-types", "blocks.log"), { recursive: true });
+  const path = writeTranscript(box, [user("go"), assistant([text(BARE)])]);
+  const r = runStop(box, payload(box, path, { prompt_id: "p-nolog" }), env);
+  assertNoBlock(r);
+  assert.ok(r.json.systemMessage.startsWith("output-types Stop failed open: could not record the block in blocks.log ("), r.json.systemMessage);
+  assert.ok(r.json.systemMessage.endsWith("so this stop was allowed\n" + WARNING_BARE), r.json.systemMessage);
+  assert.equal(claimsOf(box).length, 1);
+  assert.match(box.readErrors(), /Stop output-types Stop failed open: could not record the block in blocks\.log/);
+  const again = runStop(box, payload(box, path, { prompt_id: "p-nolog" }), env);
+  assertNoBlock(again);
+  assert.deepEqual(again.json, { systemMessage: WARNING_BARE });
+});
