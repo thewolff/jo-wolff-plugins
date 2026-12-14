@@ -4,7 +4,8 @@
 // see the next session receive the edit, turn the injection off and on, break the contract and
 // see the warning and the errors.log line, repair it and see the core come back; then finish a
 // message with an unreceipted CLAIM and see the Stop hook's warning, and a receipted one and see
-// nothing.
+// nothing. In block mode: a Band reply refused before posting, its rewrite allowed, a Stop
+// blocked once, the receipted continuation silent, and the next turn checked fresh.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -131,4 +132,61 @@ test("e2e: a subagent's handback report with an unreceipted CLAIM, then the pare
   const stop = hook(box, plugin, "Stop", JSON.stringify({ session_id: "s1", transcript_path: mainPath, cwd: box.work, hook_event_name: "Stop", stop_hook_active: false }));
   assert.deepEqual(stop, { systemMessage: "output-types: 3 tool calls this turn, 0 labelled statements. Label what you checked, or say nothing was checked." });
   assert.equal(box.readErrors(), "");
+});
+
+test("e2e, block mode: the reply gate refuses a failing Band reply → the rewrite passes → Stop blocks an unreceipted final reply → the continuation with its receipt is silent → a new prompt_id is checked fresh", () => {
+  const box = sandbox();
+  git(box.work, "init", "-q");
+  const plugin = box.copyPlugin();
+  const config = join(box.root, "config");
+  mkdirSync(join(config, "output-types"), { recursive: true });
+  writeFileSync(join(config, "output-types", "config.json"), JSON.stringify({ block: true }));
+  const env = { XDG_CONFIG_HOME: config };
+  const dir = join(box.home, ".claude", "projects", "x");
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, "band.jsonl");
+  const entries = [{ type: "user", uuid: "u-1", message: { role: "user", content: "band message: does the handler return early?" } }];
+  const save = () => writeFileSync(path, entries.map((e) => JSON.stringify(e)).join("\n") + "\n");
+  save();
+  const reply = (text, promptId = "p-1") => JSON.stringify({ session_id: "s-e2e", prompt_id: promptId, transcript_path: path, cwd: box.work, hook_event_name: "PreToolUse", tool_name: "mcp__jam__jam_reply_to_message", tool_use_id: "t", tool_input: { message_id: "m-1", text } });
+  const stop = (extra = {}) => JSON.stringify({ session_id: "s-e2e", prompt_id: "p-1", transcript_path: path, cwd: box.work, hook_event_name: "Stop", stop_hook_active: false, ...extra });
+  const posted = (id, text) => {
+    entries.push({ type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id, name: "mcp__jam__jam_reply_to_message", input: { message_id: "m-1", text } }] } });
+    entries.push({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: "sent" }] } });
+    save();
+  };
+
+  // 1. A Band reply with a bare CLAIM is refused before it is posted.
+  let out = hook(box, plugin, "PreToolUse", reply("Checked.\n\n**CLAIM** the handler returns early."), env);
+  assert.equal(out.hookSpecificOutput.permissionDecision, "deny");
+  assert.match(out.hookSpecificOutput.permissionDecisionReason, /^output-types refused this Band reply before it was posted/);
+
+  // 2. The rewrite carries its receipt and passes the gate; it is posted.
+  const fixed = "Checked.\n\n**CLAIM** the handler returns early: /src/handler.ts:12.";
+  assert.equal(hook(box, plugin, "PreToolUse", reply(fixed), env), null);
+  posted("t-1", fixed);
+
+  // 3. The final reply has an unreceipted CLAIM: Stop blocks it, once.
+  entries.push({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Replied.\n\n**CLAIM** the route returns 404 on a missing id." }] } });
+  save();
+  out = hook(box, plugin, "Stop", stop(), env);
+  assert.equal(out.decision, "block");
+  assert.match(out.reason, /line 3 \*\*CLAIM\*\* "the route returns 404 on a missing id\."/);
+
+  // 4. The continuation adds the receipt: nothing to say.
+  entries.push({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Replied.\n\n**CLAIM** the route returns 404 on a missing id: `curl -si localhost/x/9` → HTTP/1.1 404." }] } });
+  save();
+  assert.equal(hook(box, plugin, "Stop", stop({ stop_hook_active: true }), env), null);
+
+  // 5. A new turn (new prompt_id) is checked fresh: its failing reply is refused again.
+  entries.push({ type: "user", uuid: "u-2", message: { role: "user", content: "band message: and the 500 path?" } });
+  save();
+  out = hook(box, plugin, "PreToolUse", reply("**CITE** the vendor caps it at 100.", "p-2"), env);
+  assert.equal(out.hookSpecificOutput.permissionDecision, "deny");
+
+  const log = readFileSync(join(box.root, "state", "output-types", "blocks.log"), "utf8").split("\n").filter(Boolean);
+  assert.deepEqual(log.map((l) => l.split(" ").slice(1, 3).join(" ")), ["PreToolUse denied", "Stop blocked", "PreToolUse denied"]);
+  assert.equal(box.readErrors(), "");
+  const status = spawnSync("git", ["status", "--porcelain"], { cwd: box.work, encoding: "utf8", timeout: BUDGET_MS });
+  assert.equal(status.stdout, "", "the hooks never wrote into the repo they ran in");
 });
