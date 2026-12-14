@@ -108,6 +108,18 @@ export function turnStartIndex(entries) {
   return -1;
 }
 
+/**
+ * The `uuid` of the current turn's opener, sidechain entries dropped first; null when the window
+ * holds no opener or the opener has no non-empty string `uuid`. lib/block.mjs keys a turn on it
+ * when the payload has no prompt_id: it does not change when the reply is rewritten.
+ */
+export function turnOpenerUuid(session) {
+  const entries = (session?.entries ?? []).filter((e) => e?.isSidechain !== true);
+  const i = turnStartIndex(entries);
+  const uuid = i >= 0 ? entries[i].uuid : null;
+  return typeof uuid === "string" && uuid ? uuid : null;
+}
+
 /** The text of a tool_result part's content: a string, or the text parts of an array joined by newlines. */
 function resultText(content) {
   if (typeof content === "string") return content;
