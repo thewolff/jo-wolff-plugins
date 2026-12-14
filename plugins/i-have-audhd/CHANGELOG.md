@@ -4,6 +4,12 @@ All notable changes to i-have-audhd are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Entries before 1.5.1 live in the
 README's *Changes* section.
 
+## [1.8.0] - 2026-12-14
+
+### Changed
+
+- Codex support: the Stop check blocks with exit code 2, the only way Codex continues a turn. The README's Codex section lists what is proved on Codex and the gaps Jo accepted.
+
 ## 1.7.2 - 2026-11-11
 
 ### Fixed

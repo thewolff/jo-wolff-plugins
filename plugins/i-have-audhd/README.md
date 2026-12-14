@@ -224,6 +224,22 @@ A judge that cannot answer is never a pass: see the judge contract below.
 
 ## Codex
 
+Supported on Codex 0.175.0, within the limits below.
+
+Proved live on Codex 0.175.0 (Jo's run, 2026-12-11; results in `plugins/plugin-kit/test/fixtures/codex-0.175.0-part4-live/`):
+
+- the SessionStart rules reach the model
+- the `i-have-audhd` skill is listed
+
+Proved offline, against captured Codex payloads:
+
+- a Stop block is exit code 2 with the reason on stderr, and `stop_hook_active` ends the loop (`hooks/codex.test.mjs`)
+
+Gaps Jo accepted (2026-12-14):
+
+- **G12:** the unfinished-todo trigger of `report-what-you-did-not-do` never fires: Codex has no TodoWrite list to read.
+- **G9:** Codex runs a hook only after you trust it in `/hooks`, and again after its file changes.
+
 Codex reads `hooks/hooks.json` as Claude Code does. The Stop hook checks the payload's `last_assistant_message`. Codex continues a turn only on exit code 2, so on Codex a block is exit 2 with the reason on stderr, and every other answer is the same JSON, exit 0. `stop_hook_active` ends the loop on Codex as on Claude Code.
 
 - **Gap (held for Jo, plan G12):** the unfinished-todo trigger of `report-what-you-did-not-do` reads Claude Code's TodoWrite list from the transcript. Codex has no TodoWrite, so on Codex that trigger never fires.
@@ -561,6 +577,10 @@ file and a replaced one are kept.
 Exit 0 means every item is done or had nothing to do, 1 means one was refused or failed.
 
 ## Changes
+
+### 1.8.0
+
+Codex support: the Stop check blocks with exit code 2, the only way Codex continues a turn. See the Codex section above and [CHANGELOG.md](CHANGELOG.md).
 
 ### 1.7.2
 

@@ -3,6 +3,12 @@
 All notable changes to output-types are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.4.0] - 2026-12-14
+
+### Changed
+
+- Codex support: the Stop check reads tool calls from a Codex-only tool log, recorded by `hooks/codex-tool-log.mjs`. The README's Codex section lists what is proved on Codex and the gaps Jo accepted.
+
 ## 0.3.3 - 2026-11-23
 
 Release order: update the judge side first (`jev-judge/shape.ts`, `jev.ts`, `jev-judge-all.ts` and its test, outside this repository) and run its test against this build (`OT_RECORD_INTRO equals receipts.mjs RECORD_INTRO` must pass), then install this plugin. A 0.3.3 hook talking to the old `shape.ts` turns every prompt that carries a session record into an unknown shape (exit 2, one skipped.log line). The new `shape.ts` with the 0.3.2 hook is fine: a prompt without a record is unchanged.

@@ -507,6 +507,32 @@ The strings `shipyard`, `linear`, `.projects`, `newdle-hooks`, `/Users/<name>/` 
 appear in nothing the plugin runs or loads; `test/port.test.mjs` scans every file except this
 one, `CHANGELOG.md` and itself.
 
+## Codex
+
+Supported on Codex 0.175.0, within the limits below.
+
+Proved live on Codex 0.175.0 (Jo's run, 2026-12-11; results in `plugins/plugin-kit/test/fixtures/codex-0.175.0-part4-live/`):
+
+- after a Codex compaction the snapshot is restored
+- the `handoff` skill is listed
+
+Proved offline, against captured Codex payloads:
+
+- the handoff ask is exit code 2; PreCompact answers with a notice or nothing (`test/codex.test.mjs`)
+
+Not proved on Codex:
+
+- prompts and edited paths in a Codex snapshot (its reader is Claude Code's transcript format, so they are empty)
+- the context-pressure estimate on a Codex rollout
+
+Gaps Jo accepted (2026-12-14):
+
+- **G9:** Codex runs a hook only after you trust it in `/hooks`, and again after its file changes.
+
+## Changes in 0.5.0
+
+Codex support: the Stop ask is exit code 2; PreCompact answers with a notice; the snapshot is restored after a Codex compaction. See the Codex section above and [CHANGELOG.md](CHANGELOG.md).
+
 ## Changes in 0.4.0
 
 The handoff ask now fires when it is useful and again when it is due. It asks at an absolute

@@ -5,6 +5,12 @@ All notable changes to paired-coding are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Releases before 1.4.0 are not
 listed.
 
+## [1.7.2] - 2026-12-14
+
+### Changed
+
+- Docs only: a Codex section; pairing is held back from Codex. The README's Codex section lists what is proved on Codex and the gaps Jo accepted.
+
 ## 1.7.1 - 2026-11-16
 
 ### Changed

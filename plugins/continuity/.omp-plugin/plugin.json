@@ -1,5 +1,5 @@
 {
   "name": "continuity",
   "description": "Keep a long session's state across compaction: ask the agent for a handoff and block one stop until it writes one, snapshot the session before compaction, restore it after, and say if saving works.",
-  "version": "0.4.0"
+  "version": "0.5.0"
 }

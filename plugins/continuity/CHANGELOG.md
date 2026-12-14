@@ -3,6 +3,12 @@
 All notable changes to continuity are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.5.0] - 2026-12-14
+
+### Changed
+
+- Codex support: the Stop ask is exit code 2; PreCompact answers with a notice; the snapshot is restored after a Codex compaction. The README's Codex section lists what is proved on Codex and the gaps Jo accepted.
+
 ## 0.4.0 - 2026-11-10
 
 ### Changed

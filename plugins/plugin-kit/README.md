@@ -426,7 +426,32 @@ template-following `plugins/*/scripts/prune.mjs` to check the symlink skip and t
 totals, and its drift guard checks every copy for the contract line, the usage line and the
 rotation.
 
-## Changes in 0.4.4
+## Codex
+
+Supported on Codex 0.175.0, within the limits below.
+
+Proved live on Codex 0.175.0 (Jo's run, 2026-12-11; results in `plugins/plugin-kit/test/fixtures/codex-0.175.0-part4-live/`):
+
+- the `new-mod` and `new-plugin` skills are listed
+
+Proved offline, against captured Codex payloads:
+
+- the Codex shape check (`lib/codex-shape.mjs`)
+- the shared Codex module and tool log (`lib/harness.mjs`)
+- the agent generator writes one Codex agent file per agent (`lib/codex-agents.mjs`, `codex-agents/`)
+
+Gaps Jo accepted (2026-12-14):
+
+- **G7:** agents run on Codex's default model: Claude model names mean nothing to Codex.
+- **G9:** Codex runs a hook only after you trust it in `/hooks`, and again after its file changes.
+
+Known limits:
+
+- an agent description written as YAML `null` or `~` becomes that literal text (none of the 13 agents has one)
+
+## Changes in 0.5.0
+
+Codex support: the shape check, the shared Codex module (`lib/harness.mjs`) with its tool log, and the Codex agent generator. See the Codex section above and [CHANGELOG.md](CHANGELOG.md).
 
 `lib/codex-shape.mjs` checks the hooks file Codex will load for a plugin (see *Codex shape
 check*). The `release-gate` agent's version match reads `.codex-plugin/plugin.json` when the

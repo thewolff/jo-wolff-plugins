@@ -1024,9 +1024,30 @@ node --test
 Tests use a sandboxed `HOME`, `XDG_*` and `LEDGER_*` so they never touch your ledger. The
 `LEDGER_CWD` and `LEDGER_BUSY_TIMEOUT_MS` environment variables exist for the tests.
 
+## Codex
+
+Supported on Codex 0.175.0, within the limits below.
+
+Proved live on Codex 0.175.0 (Jo's run, 2026-12-11; results in `plugins/plugin-kit/test/fixtures/codex-0.175.0-part4-live/`):
+
+- the `disable`, `enable`, `record` and `review` skills are listed
+
+Proved offline, against captured Codex payloads:
+
+- a Codex shell call records the same branch row as on Claude Code (`test/branches.test.mjs`)
+
+Gaps Jo accepted (2026-12-14):
+
+- **G3:** failed Bash calls are not recorded: Codex has no PostToolUseFailure event.
+- **G4:** a question is not recorded the moment it is asked: Codex has no AskUserQuestion tool to match.
+- **G6:** no ledger pane: Codex has no mod system. The CLI and hooks carry.
+- **G9:** Codex runs a hook only after you trust it in `/hooks`, and again after its file changes.
+
 ## Changes
 
-### 0.4.13
+### 0.5.0
+
+Codex support: hooks load through `hooks/hooks.codex.json`; handlers are single command strings. See the Codex section above and [CHANGELOG.md](CHANGELOG.md).
 
 - Hook handlers are single command strings, no `args`; Codex packaging
   (`.codex-plugin/plugin.json`, `hooks/hooks.codex.json` without `modules`). Claude Code

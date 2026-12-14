@@ -544,11 +544,28 @@ worktree and `scripts/prune.mjs` removes what is older than its retention.
 
 ## Codex
 
+Supported on Codex 0.175.0, within the limits below.
+
+Proved live on Codex 0.175.0 (Jo's run, 2026-12-11; results in `plugins/plugin-kit/test/fixtures/codex-0.175.0-part4-live/`):
+
+- `brb` starts a hold
+- the tool-log recorder writes a line with only brb installed
+- the `brb` skill is listed
+
+Proved offline, against captured Codex payloads:
+
+- tool-less stops are counted from the tool log, and keep-working and the backstop are exit code 2 (`test/codex.test.mjs`)
+
+Gaps Jo accepted (2026-12-14):
+
+- **G5:** no away band and no transcript hiding: Codex has no mod system.
+- **G9:** Codex runs a hook only after you trust it in `/hooks`, and again after its file changes.
+
 Codex reads `hooks/hooks.codex.json` (named by `.codex-plugin/plugin.json`): `hooks/hooks.json` without `modules`, plus `hooks/codex-tool-log.mjs`, which only Codex runs (declared in `hooks/codex-only-entries.json`).
 
 - **Tool-less stops:** Codex's transcript has no `tool_use` rows, so the Stop hook counts the calls made since the last stop from brb's Codex tool log, `${XDG_STATE_HOME:-~/.local/state}/brb/codex-tools/<session_id>.jsonl` (folder 0700, files 0600, one line per completed call, at most 32 KiB a line; files idle for 7 days move to `~/.Trash` at SessionStart, and on Linux they stay on disk). With no log the stop falls back to the same-message rule, as with no transcript.
 - **Continuing the turn:** Codex continues a turn only on exit code 2. The backstop and keep-working answers are exit 2 with the reason on stderr; a release or on-fire line is a JSON `systemMessage`, exit 0. The UserPromptSubmit block drops `suppressOriginalPrompt`, a field Codex rejects.
-- **Known limit:** rarely, when two rotated log files start in the same millisecond, one recent call can drop from the history, and a stop can then count as tool-less when it was not. Accepted by Jo (2026-12-11).
+- Rarely, when two rotated log files start in the same millisecond, one recent call can drop from the history, and a stop can then count as tool-less when it was not. Accepted by Jo (2026-12-11).
 - No mod: the away band and the transcript hiding are Claude Code only.
 
 ## Developing
@@ -560,11 +577,9 @@ spawned process, the OMP adapter's handlers, the band's data, view, query and ac
 `bash e2e/live-run.sh --no-live` replays the eighteen `evals/*.scenario.json` offline. `claude
 plugin test` runs the band mod itself (`mods/band/tests/band.test.tsx`).
 
-## Changes in 0.6.2
+## Changes in 0.7.0
 
-Codex packaging only: `.codex-plugin/plugin.json` points Codex at `hooks/hooks.codex.json`,
-`hooks/hooks.json` without the `modules` key Codex rejects. Claude Code and OMP are unchanged.
-See [CHANGELOG.md](CHANGELOG.md).
+Codex support: hooks load through `hooks/hooks.codex.json`; tool-less stops are counted from a Codex-only tool log; keep-working and the backstop are exit code 2. See the Codex section above and [CHANGELOG.md](CHANGELOG.md).
 
 ## Changes in 0.6.1
 

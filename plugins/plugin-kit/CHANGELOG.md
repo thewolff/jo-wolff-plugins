@@ -4,7 +4,11 @@ All notable changes to plugin-kit are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases before 0.1.2 are described in
 the README's "Changes in" sections.
 
-## 0.4.4 - 2026-12-09
+## [0.5.0] - 2026-12-14
+
+### Changed
+
+- Codex support: the shape check, the shared Codex module (`lib/harness.mjs`) with its tool log, and the Codex agent generator. The README's Codex section lists what is proved on Codex and the gaps Jo accepted.
 
 ### Added
 
@@ -23,8 +27,6 @@ the README's "Changes in" sections.
   the MCP echo server `mcp-echo.mjs`). It records what Codex 0.175.0 sends plugin hooks and MCP
   servers, and what it does with each hook output the plugins emit, into
   `test/fixtures/codex-0.175.0/`. Never run by `node --test`.
-
-### Changed
 
 - The `release-gate` agent's version match (check 4) also reads
   `.codex-plugin/plugin.json` when the plugin has one.

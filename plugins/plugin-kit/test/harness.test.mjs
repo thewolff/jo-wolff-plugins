@@ -178,11 +178,15 @@ test("recorder (Records): main 009, 015, 026, 031, 037 in order yield five lines
   assert.match(h[1].response_text, /No such file/);
 });
 
-test("recorder (Claude never runs it): Claude's manifest and hooks.json are unchanged since f6fce2e and never name the recorder", () => {
+test("recorder (Claude never runs it): Claude's hooks.json is unchanged since f6fce2e, its manifest differs only in the release version, and neither names the recorder", () => {
   for (const p of ["output-types", "ctx-watch"]) {
     const files = [`plugins/${p}/.claude-plugin/plugin.json`, `plugins/${p}/hooks/hooks.json`];
-    const r = spawnSync("git", ["diff", "--quiet", "f6fce2e", "--", ...files], { cwd: REPO });
-    assert.equal(r.status, 0, `${p}: Claude files changed since f6fce2e`);
+    const r = spawnSync("git", ["diff", "--quiet", "f6fce2e", "--", files[1]], { cwd: REPO });
+    assert.equal(r.status, 0, `${p}: hooks.json changed since f6fce2e`);
+    // The manifest's only change is the version bump the release gate requires (U11).
+    const then = JSON.parse(spawnSync("git", ["show", `f6fce2e:${files[0]}`], { cwd: REPO, encoding: "utf8" }).stdout);
+    const now = JSON.parse(readFileSync(join(REPO, files[0]), "utf8"));
+    assert.deepEqual({ ...now, version: then.version }, then, `${p}: plugin.json changed beyond its version`);
     for (const f of files) assert.equal(readFileSync(join(REPO, f), "utf8").includes("codex-tool-log"), false, f);
     assert.equal(readFileSync(join(REPO, `plugins/${p}/hooks/hooks.codex.json`), "utf8").includes("codex-tool-log"), true);
   }

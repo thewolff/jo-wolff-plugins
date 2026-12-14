@@ -1,7 +1,7 @@
 {
   "name": "jo-wolff-plugins",
   "owner": { "name": "Jo Wolff" },
-  "description": "Claude Code and OMP plugins for working with an agent: receipted facts, readable messages, gated pairing, build-or-not checks, handoffs across compaction, an away mode, and more.",
+  "description": "Claude Code, OMP and Codex plugins for working with an agent: receipted facts, readable messages, gated pairing, build-or-not checks, handoffs across compaction, an away mode, and more.",
   "plugins": [
     {
       "name": "output-types",

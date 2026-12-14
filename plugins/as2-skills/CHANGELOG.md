@@ -4,6 +4,12 @@ All notable changes to as2-skills are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases before 0.1.3 are described
 under "Changes in" in [README.md](README.md).
 
+## 0.1.5 - 2026-12-14
+
+### Changed
+
+- Docs only: a Codex section. The README's Codex section lists what is proved on Codex and the gaps Jo accepted.
+
 ## 0.1.4 - 2026-11-19
 
 ### Changed
