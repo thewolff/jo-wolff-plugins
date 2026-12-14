@@ -360,6 +360,8 @@ test("bandReplies ignores jam_no_reply, calls from earlier turns, sidechain entr
     result("g"),
     call("h", BAND_REPLY_TOOL, { message_id: "m", text: "second posted" }),
     result("h"),
+    // No tool_result for this call (interrupted, or the transcript is missing it): not posted.
+    call("i", BAND_REPLY_TOOL, { message_id: "m", text: "**CLAIM** never got a result." }),
   ];
   assert.deepEqual(bandReplies({ entries }), [
     { tool: "jam_reply_to_message", n: 1, text: "first posted" },

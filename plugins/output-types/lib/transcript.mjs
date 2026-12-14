@@ -285,7 +285,8 @@ export function handbackMessage(session) {
 /**
  * The Band room replies posted in the current turn, in call order: [{ tool: "jam_reply_to_message", n, text }].
  * A call counts when its name is exactly BAND_REPLY_TOOL, its input.text is a non-empty string, and
- * its result is not an error (a denied or failed call was not posted). Sidechain entries are
+ * it has a result that is not an error (a denied, failed, interrupted or still-pending call was
+ * not posted). Sidechain entries are
  * dropped and calls before the turn's opener are ignored. `n` counts the replies returned, from 1.
  */
 export function bandReplies(session) {
@@ -294,7 +295,7 @@ export function bandReplies(session) {
   for (const call of toolCallsOf(entries.slice(turnStartIndex(entries) + 1))) {
     if (call.name !== BAND_REPLY_TOOL) continue;
     if (typeof call.input.text !== "string" || !call.input.text.trim()) continue;
-    if (call.result?.isError) continue;
+    if (!call.result || call.result.isError) continue;
     out.push({ tool: "jam_reply_to_message", n: out.length + 1, text: call.input.text });
   }
   return out;
