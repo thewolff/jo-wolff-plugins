@@ -32,7 +32,7 @@
 import { realpathSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { recordCommand, resolveContext } from "../scripts/lib/context.mjs";
-import { errorsLogPath, logError, runHook } from "../scripts/lib/hookio.mjs";
+import { runHook } from "../scripts/lib/hookio.mjs";
 import { hasUnreadableWriteTarget, matchDeny, writeTargets } from "../scripts/lib/matchers.mjs";
 import { normalizePath, readSession, writeCurrent, writeSession } from "../scripts/lib/state.mjs";
 import { filesTouched } from "../lib/harness.mjs";
@@ -117,12 +117,11 @@ export function handle(input, opts = {}) {
     // patch is neither counted nor denied, and the fault is reported (AGENTS.md item 6).
     if (config.faults.length) return warn(warnings);
     // A receipt that could not be looked up (its folder unreadable) is not a missing receipt
-    // (R28, final cycle): the patch is allowed, uncounted, and the fault goes to errors.log once.
+    // (R28, final cycle): the patch is allowed, uncounted, and the fault is a warning, which the
+    // hook runner writes to errors.log once (scripts/lib/hookio.mjs runHook).
     const unreadable = receiptReadFault([ctx.receiptPath, ctx.receiptCopy]);
     if (unreadable) {
-      const why = `could not check for the receipt (${unreadable}); this apply_patch was allowed and not counted`;
-      try { logError(errorsLogPath(env, ctx.home), "pattern-check-pretooluse.mjs", why); } catch (e) { warnings.push(`errors.log could not be written (${e.message})`); }
-      warnings.push(why);
+      warnings.push(`could not check for the receipt (${unreadable}); this apply_patch was allowed and not counted`);
       return warn(warnings);
     }
     candidates = named.map((p) => normalizePath(p, ctx.cwd));

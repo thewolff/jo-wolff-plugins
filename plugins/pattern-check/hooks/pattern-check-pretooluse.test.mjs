@@ -420,6 +420,24 @@ test("R28 receipt directory (final cycle): a valid receipt in the repository wit
     chmodSync(dir, 0o700);
   }
   assert.notEqual(f.decision(f.call(patch(f, ["e.ts"]))), "deny", "0700 again");
-  const faults = lines().filter((l) => /receipt/.test(l));
-  assert.equal(faults.length, 1, lines().join("\n"));
+  // The handler only warns; the runner writes errors.log (the spawned test below counts that line).
+  assert.equal(lines().filter((l) => /receipt/.test(l)).length, 0, lines().join("\n"));
+});
+
+test("R28 receipt directory, spawned through stdin as the runner runs it: one unreadable receipt folder writes exactly one errors.log line", async (t) => {
+  const { chmodSync, rmSync: rm } = await import("node:fs");
+  const { errorsLogPath } = await import("../scripts/lib/hookio.mjs");
+  const f = fixture(t);
+  f.setUser(JSON.stringify({ threshold: 1 }));
+  assert.equal(f.record().status, 0);
+  rm(paths.receiptCopy(f.sd, SESSION), { force: true });
+  const dir = join(f.repo, ".pattern-check");
+  const log = errorsLogPath({ ...process.env, HOME: f.base, ...f.env }, f.base);
+  chmodSync(dir, 0o000);
+  let r;
+  try { r = f.run(patch(f, ["a.ts", "b.ts"])); } finally { chmodSync(dir, 0o700); }
+  assert.equal(r.status, 0, r.stderr);
+  assert.notEqual(JSON.parse(r.stdout || "{}").hookSpecificOutput?.permissionDecision, "deny");
+  const lines = existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").filter(Boolean) : [];
+  assert.equal(lines.filter((l) => /receipt/.test(l)).length, 1, lines.join("\n"));
 });
