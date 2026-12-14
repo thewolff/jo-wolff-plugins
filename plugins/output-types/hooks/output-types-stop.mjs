@@ -17,7 +17,7 @@
 // gets `{ decision: "block", reason, systemMessage }` once per turn. No block, the warning
 // instead, when stop_hook_active is true, when there is no stable turn key (prompt_id, else the
 // transcript's turn opener uuid; lib/block.mjs), or when this turn's `stop` claim already exists.
-// A claim that cannot be written fails open: an errors.log line and a systemMessage starting
+// A claim or blocks.log line that cannot be written fails open: an errors.log line and a systemMessage starting
 // `output-types Stop failed open: could not record the block`. A block skips the judge stage;
 // judge verdicts never block.
 //
@@ -157,7 +157,8 @@ export function zeroLabelCount(text, session, { env = process.env, who = null } 
 /**
  * Block mode's one bounce per turn, asked only when the final reply has a blocking finding:
  *   { block }   the Stop output to return (the `stop` claim was created and blocks.log written);
- *   { failed }  the claim could not be written: a failed-open line for the systemMessage;
+ *   { failed }  the claim or the blocks.log line could not be written: a failed-open line for the
+ *               systemMessage (a claim already made stays, so the turn is not blocked later);
  *   {}          no block: stop_hook_active, no turn key, or this turn was already blocked.
  * `what` is { findings } or { zero: { count, boundaryFound, chars } }.
  */
@@ -175,7 +176,10 @@ export function blockGate(input, session, what, { env = process.env } = {}) {
   }
   const n = what.findings?.length ?? 0;
   if (!recordBlock(env, `Stop blocked session=${sk} turn=${key} findings=${n} zeroLabel=${Boolean(what.zero)}`)) {
-    logError("output-types", "Stop", `blocks.log could not be written (${blocksLogPath(env)}); the block stands`, env);
+    // An unrecorded block is not given (AGENTS.md item 6). The claim stays, so this turn is not blocked later either.
+    const failed = `output-types Stop failed open: could not record the block in blocks.log (${blocksLogPath(env)}), so this stop was allowed`;
+    logError("output-types", "Stop", failed, env);
+    return { failed };
   }
   return { block: { decision: "block", reason: renderBlock({ ...what, env }), systemMessage: renderBlockNotice({ ...what, env }) } };
 }

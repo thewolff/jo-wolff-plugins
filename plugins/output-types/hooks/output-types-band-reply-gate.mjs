@@ -18,8 +18,8 @@
 // tool, or OUTPUT_TYPES_CHECK=off → no output at all.
 //
 // How it fails: stdin not JSON, a thrown error, or no answer within the runner's 4 s → the runner
-// logs it to ${XDG_STATE_HOME:-~/.local/state}/output-types/errors.log and allows. A claim that
-// cannot be written → allow, an errors.log line, and a systemMessage starting
+// logs it to ${XDG_STATE_HOME:-~/.local/state}/output-types/errors.log and allows. A claim or a
+// blocks.log line that cannot be written → allow, an errors.log line, and a systemMessage starting
 // `output-types PreToolUse failed open:`. A non-string `tool_input.text` → allow and one
 // skipped.log line (a systemMessage when that line cannot be written).
 //
@@ -80,7 +80,10 @@ export function handle(input, { env = process.env } = {}) {
     return { systemMessage: failed };
   }
   if (!recordBlock(env, `PreToolUse denied session=${sk} turn=${key} findings=${findings.length} zeroLabel=${Boolean(zero)}`)) {
-    logError("output-types", "PreToolUse", `blocks.log could not be written (${blocksLogPath(env)}); the deny stands`, env);
+    // An unrecorded deny is not given (AGENTS.md item 6). The claim stays, so the next reply this turn is allowed too.
+    const failed = `output-types PreToolUse failed open: could not record the deny in blocks.log (${blocksLogPath(env)}), so this Band reply was allowed`;
+    logError("output-types", "PreToolUse", failed, env);
+    return { systemMessage: failed };
   }
   return {
     hookSpecificOutput: {

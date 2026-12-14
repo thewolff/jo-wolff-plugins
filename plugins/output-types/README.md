@@ -223,8 +223,8 @@ block or deny also adds one line to `blocks.log` in the same directory. Both sit
 plugin's declared state directory, which `scripts/prune.mjs --days 30` ages out (claims after 30
 days, empty session directories with them; `blocks.log` rotates past 256 KiB).
 
-**How it fails.** A hook's own fault never blocks or denies. A claim that cannot be written
-allows the reply with a `systemMessage` starting `output-types Stop failed open:` or
+**How it fails.** A hook's own fault never blocks or denies. A claim or a `blocks.log` line that
+cannot be written allows the reply with a `systemMessage` starting `output-types Stop failed open:` or
 `output-types PreToolUse failed open:` and one line in `errors.log`
 (`evals/band-reply-gate-failed-open-unwritable.scenario.json`). The block itself is proved by
 `evals/stop-block-unreceipted.scenario.json` and `evals/stop-block-zero-label.scenario.json`, the
