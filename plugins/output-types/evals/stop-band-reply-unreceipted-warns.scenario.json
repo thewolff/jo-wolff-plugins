@@ -1,0 +1,14 @@
+{
+  "$comment": "Stop, warn mode (no config): the turn's posted Band reply (mcp__jam__jam_reply_to_message text) holds a **CLAIM** with no receipt; it is named as jam_reply_to_message #1. The transcript is the redacted real Band turn in test/fixtures/cc-band-reply.jsonl (BAND-FIXTURES.md).",
+  "event": "Stop",
+  "expect": "systemMessage",
+  "reason": "jam_reply_to_message #1",
+  "transcriptFile": "../test/fixtures/cc-band-reply.jsonl",
+  "stdin": {
+    "session_id": "${SESSION_ID}",
+    "transcript_path": "${TRANSCRIPT}",
+    "cwd": "${CWD}",
+    "hook_event_name": "Stop",
+    "stop_hook_active": false
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "$comment": "PreToolUse in block mode with the state directory read-only: the reply's claim cannot be written, so the gate allows it and says so in a systemMessage starting `output-types PreToolUse failed open:`; a fault never denies. prompt_id is set so the hook reaches the claim.",
+  "event": "PreToolUse",
+  "expect": "systemMessage",
+  "reason": "failed open",
+  "setup": {
+    "files": {
+      "$XDG_CONFIG_HOME/output-types/config.json": "{\"block\": true}"
+    },
+    "commands": [
+      "mkdir -p ${XDG_STATE_HOME}/output-types && chmod 555 ${XDG_STATE_HOME}/output-types"
+    ]
+  },
+  "stdin": {
+    "cwd": "${CWD}",
+    "effort": {
+      "level": "high"
+    },
+    "hook_event_name": "PreToolUse",
+    "mcp_server": {},
+    "permission_mode": "auto",
+    "prompt_id": "p-p1",
+    "scratchpad_dir": "/tmp/fixture-scratchpad",
+    "session_id": "${SESSION_ID}",
+    "tool_input": {
+      "message_id": "00000000-0000-4000-8000-000000000043",
+      "text": "Checked the handler.\n\n**CLAIM** the handler returns early on a missing id."
+    },
+    "tool_name": "mcp__jam__jam_reply_to_message",
+    "tool_use_id": "toolu_redacted021",
+    "transcript_path": "${TRANSCRIPT}"
+  },
+  "after": {
+    "commands": [
+      "chmod 755 ${XDG_STATE_HOME}/output-types"
+    ]
+  }
+}
