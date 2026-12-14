@@ -70,7 +70,7 @@ import {
   urlsNamed,
   zeroLabelConfig,
 } from "../lib/receipts.mjs";
-import { handbackMessage, lastAssistantText, readSession, toolCallsOf, turnToolCalls } from "../lib/transcript.mjs";
+import { bandReplies, handbackMessage, lastAssistantText, readSession, toolCallsOf, turnToolCalls } from "../lib/transcript.mjs";
 
 export const JUDGE_DEADLINE_MS = 55_000;
 
@@ -263,16 +263,22 @@ export async function handle(input, { env = process.env, startedAt = runnerStart
     // The fallback report comes from the Stop-filtered session: a trailing sidechain entry is not the parent's reply.
     text = typeof direct === "string" && direct.trim() ? direct : session() ? lastAssistantText(session().entries) : "";
   }
-  if (!text) return null;
-  const statements = extractStatements(text);
+  // On Stop, this turn's posted Band replies are checked too (under Band the report lives there).
+  // They were posted already, so their findings only ever warn. No Band call → exactly 0.3.3.
+  const band = src.event === "Stop" && session() ? bandReplies(session()) : [];
+  if (!text && !band.length) return null;
+  const finalStatements = text ? extractStatements(text) : [];
+  const statements = [...finalStatements, ...band.flatMap((b, i) => extractStatements(b.text).map((s) => ({ ...s, source: `${b.tool} #${b.n}`, part: i + 1 })))];
   // Block mode applies on Stop only, to the final reply's mechanical findings (lib/block.mjs).
   const blocking = src.event === "Stop" && blockEnabled(env);
   const failedOpen = [];
   if (!statements.length) {
-    const zero = zeroLabelCount(text, session, { env, who: src.who });
+    const combined = [text, ...band.map((b) => b.text)].filter(Boolean).join("\n\n");
+    const zero = zeroLabelCount(combined, session, { env, who: src.who });
     if (!zero) return null;
     const warning = renderZeroLabel({ count: zero.count, boundaryFound: zero.boundaryFound, who: src.who });
-    if (blocking) {
+    // Blocked only when the final reply is long enough on its own: Band text pushing it over warns.
+    if (blocking && text.trim().length >= zero.minChars) {
       const gate = blockGate(input, session, { zero: { count: zero.count, boundaryFound: zero.boundaryFound, chars: text.trim().length } }, { env });
       if (gate.block) return gate.block;
       if (gate.failed) failedOpen.push(gate.failed);
@@ -287,9 +293,10 @@ export async function handle(input, { env = process.env, startedAt = runnerStart
     if (why) findings.push({ statement: s, why });
     else receipted.push(s);
   }
-  if (blocking && findings.length) {
-    // Before the judge: a block is decided on the mechanical findings alone, on the 4 s path.
-    const gate = blockGate(input, session, { findings }, { env });
+  const finalFindings = findings.filter((f) => !f.statement.source);
+  if (blocking && finalFindings.length) {
+    // Before the judge: a block is decided on the final reply's mechanical findings alone, on the 4 s path.
+    const gate = blockGate(input, session, { findings: finalFindings }, { env });
     if (gate.block) return gate.block;
     if (gate.failed) failedOpen.push(gate.failed);
   }
@@ -306,7 +313,7 @@ export async function handle(input, { env = process.env, startedAt = runnerStart
       if (!logSkipped(reason, env, new Date(), src.hook)) unlogged.push(reason);
     }
   }
-  findings.sort((a, b) => a.statement.line - b.statement.line);
+  findings.sort((a, b) => (a.statement.part ?? 0) - (b.statement.part ?? 0) || a.statement.line - b.statement.line);
   // A skip that skipped.log could not hold is the runner's failed-open case: one errors.log line
   // (which may fail too, in the same directory) and a systemMessage carrying the reasons themselves.
   const failed = unlogged.length ? `skipped.log could not be written (${skippedLogPath(env)}); ${unlogged.length} skip line${unlogged.length === 1 ? "" : "s"} not recorded: ${unlogged.join("; ")}` : null;
