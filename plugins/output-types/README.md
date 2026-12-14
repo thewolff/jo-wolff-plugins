@@ -197,7 +197,8 @@ environment turns it off for one session and leaves every warning on. It does tw
 
 **The Stop check blocks once per turn.** When the final reply has a `**CLAIM**` or `**CITE**`
 without a receipt shape, or is a zero-label reply long enough on its own to trip the zero-label rule
-(600 characters and 3 counted tool calls by default), the hook returns `decision: "block"`. The reason tells the agent which lines
+(600 characters and 3 counted tool calls by default; judged on the final reply's own labels, so a
+labelled Band reply does not excuse an unlabeled final one), the hook returns `decision: "block"`. The reason tells the agent which lines
 to fix and how, and how you turn blocking off; you get one line saying the reply was bounced. A
 reply is never blocked a second time in the same turn: not when `stop_hook_active` is true, not
 when the turn has already been blocked (whatever the new text says), and not when the turn cannot
