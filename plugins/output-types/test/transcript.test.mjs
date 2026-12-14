@@ -7,8 +7,10 @@ import assert from "node:assert/strict";
 import { closeSync, ftruncateSync, openSync, writeFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import {
+  BAND_REPLY_TOOL,
   DEFAULT_IGNORE_TOOLS,
   TAIL_BYTES,
+  bandReplies,
   handbackMessage,
   isTurnStart,
   lastAssistantText,
@@ -16,6 +18,7 @@ import {
   readSession,
   readTail,
   toolCallsOf,
+  turnOpenerUuid,
   turnStartIndex,
   turnToolCalls,
 } from "../lib/transcript.mjs";
@@ -27,6 +30,8 @@ const MAIN = join(FIXTURES, "cc-main-turns.jsonl");
 const SUB = join(FIXTURES, "cc-subagent-handback.jsonl");
 const WEBFETCH = join(FIXTURES, "cc-webfetch.jsonl");
 const BASH_EXIT = join(FIXTURES, "cc-bash-exit.jsonl");
+// A redacted real Band turn (test/fixtures/BAND-FIXTURES.md): structure captured, text replaced, the reply's unreceipted CLAIM inserted.
+const BAND = join(FIXTURES, "cc-band-reply.jsonl");
 
 const user = (content, extra = {}) => ({ type: "user", message: { role: "user", content }, ...extra });
 const assistant = (content, extra = {}) => ({ type: "assistant", message: { role: "assistant", content }, ...extra });
@@ -300,4 +305,68 @@ test("a 200 WebFetch result whose page text holds the redirect envelope (derived
   ]);
   assert.deepEqual(derived.map((c) => c.result.finalUrl), ["https://docs.example/webfetch", "https://docs.example/raw"]);
   assert.deepEqual(receiptCalls({ text: "per https://example.org/ the title is x" }, derived).matched, []);
+});
+
+// ─── Band replies (cc-band-reply.jsonl: a redacted real turn, see BAND-FIXTURES.md) ───────────
+
+test("captured Band turn: bandReplies returns the posted reply's text; the turn's 7 Bash and 1 Write calls count, the reply call does not", () => {
+  const session = readSession(BAND);
+  assert.deepEqual(bandReplies(session), [{ tool: "jam_reply_to_message", n: 1, text: "Checked the handler.\n\n**CLAIM** the handler returns early on a missing id." }]);
+  const { calls, count } = turnToolCalls(session);
+  assert.equal(count, 8);
+  assert.deepEqual([...new Set(calls.map((c) => c.name))].sort(), ["Bash", "Write"]);
+  assert.ok(DEFAULT_IGNORE_TOOLS.includes(BAND_REPLY_TOOL));
+  assert.ok(DEFAULT_IGNORE_TOOLS.includes("mcp__jam__jam_no_reply"));
+  assert.equal(BAND_REPLY_TOOL, "mcp__jam__jam_reply_to_message");
+  assert.equal(turnToolCalls(session, { ignore: [] }).count, 9, "the reply call is in the turn, only ignored");
+});
+
+test("turnOpenerUuid: the captured main transcript's opener (cc-main-turns.jsonl) and the redacted Band turn's", () => {
+  assert.equal(turnOpenerUuid(readSession(MAIN)), "3d054edd-2e94-4623-98e9-cffa70ef9795");
+  const band = readSession(BAND);
+  assert.equal(turnOpenerUuid(band), band.entries[0].uuid);
+  assert.match(turnOpenerUuid(band), /^00000000-0000-4000-8000-\d{12}$/);
+});
+
+test("bandReplies ignores jam_no_reply, calls from earlier turns, sidechain entries, error results, a non-string or empty text, and a bare jam_reply_to_message name", () => {
+  const captured = readSession(BAND).entries;
+  const reply = captured.find((e) => Array.isArray(e.message?.content) && e.message.content.some((p) => p.name === BAND_REPLY_TOOL));
+  // The captured turn twice: the first copy is an earlier turn, so only the second copy's reply counts.
+  const earlier = captured.map((e) => JSON.parse(JSON.stringify(e).replaceAll("toolu_redacted", "toolu_earlier")));
+  for (const e of earlier) {
+    const call = Array.isArray(e.message?.content) && e.message.content.find((p) => p.name === BAND_REPLY_TOOL);
+    if (call) call.input.text = "**CLAIM** from the earlier turn.";
+  }
+  assert.deepEqual(bandReplies({ entries: [...earlier, ...captured] }).map((r) => r.text), [reply.message.content.find((p) => p.name === BAND_REPLY_TOOL).input.text]);
+
+  const user = (content, extra = {}) => ({ type: "user", message: { role: "user", content }, ...extra });
+  const call = (id, name, input, extra = {}) => ({ type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id, name, input }] }, ...extra });
+  const result = (id, isError = false, extra = {}) => user([{ type: "tool_result", tool_use_id: id, content: isError ? "denied" : "ok", is_error: isError }], extra);
+  const entries = [
+    user("band message"),
+    call("a", "mcp__jam__jam_no_reply", { message_id: "m", text: "**CLAIM** no reply." }),
+    result("a"),
+    call("b", BAND_REPLY_TOOL, { message_id: "m", text: "**CLAIM** a sidechain reply." }, { isSidechain: true }),
+    result("b", false, { isSidechain: true }),
+    call("c", BAND_REPLY_TOOL, { message_id: "m", text: "**CLAIM** denied before posting." }),
+    result("c", true),
+    call("d", BAND_REPLY_TOOL, { message_id: "m", text: { rich: true } }),
+    result("d"),
+    call("e", BAND_REPLY_TOOL, { message_id: "m", text: "   " }),
+    result("e"),
+    call("f", "jam_reply_to_message", { message_id: "m", text: "**CLAIM** a bare name." }),
+    result("f"),
+    call("g", BAND_REPLY_TOOL, { message_id: "m", text: "first posted" }),
+    result("g"),
+    call("h", BAND_REPLY_TOOL, { message_id: "m", text: "second posted" }),
+    result("h"),
+  ];
+  assert.deepEqual(bandReplies({ entries }), [
+    { tool: "jam_reply_to_message", n: 1, text: "first posted" },
+    { tool: "jam_reply_to_message", n: 2, text: "second posted" },
+  ]);
+  const counted = turnToolCalls({ entries: entries.filter((e) => e.isSidechain !== true) });
+  assert.deepEqual(counted.calls.map((c) => c.id), ["f"], "only the bare-named call counts: the two mcp__jam__ names are delivery, not checking");
+  assert.deepEqual(bandReplies(null), []);
+  assert.deepEqual(bandReplies({ entries: [] }), []);
 });
