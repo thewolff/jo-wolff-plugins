@@ -150,3 +150,20 @@ test("a 200 MiB sparse transcript ending in a Band turn: the same answer as a sm
   assertWarnOnly(r);
   assert.equal(r.json.systemMessage, BAND_WARNING);
 });
+
+test("block mode, a long unlabeled final reply after 3 Bash calls plus a posted Band reply with a receipted or an unreceipted label: blocked once for the final reply; a second Stop in the same turn does not block", () => {
+  for (const [name, bandText] of [["receipted", "Posted.\n\n**CLAIM** the handler returns early: /src/handler.ts:12."], ["unreceipted", "Posted.\n\n**CLAIM** the handler returns early."]]) {
+    const box = sandbox();
+    const env = blockEnv(box);
+    const path = writeTranscript(box, [user("band message"), ...bashCalls(3), call("r1", REPLY, { message_id: "m", text: bandText }), result("r1"), assistant([text(LONG)])]);
+    const first = runStop(box, payload(box, path, { prompt_id: `p-${name}` }), env);
+    assert.equal(first.status, 0, first.stderr);
+    assert.equal(first.json?.decision, "block", `${name}: ${first.stdout}`);
+    assert.ok(first.json.reason.includes("\n  3 tool calls this turn, 0 labelled statements in a 714-character reply.\n"), first.json.reason);
+    const second = runStop(box, payload(box, path, { prompt_id: `p-${name}` }), env);
+    assert.equal(second.status, 0, second.stderr);
+    assert.equal(second.json?.decision, undefined, `${name}: ${second.stdout}`);
+    if (name === "receipted") assert.equal(second.stdout, "", "warn mode flags nothing here");
+    else assert.equal(second.json.systemMessage, BAND_WARNING.replace("the handler returns early on a missing id.", "the handler returns early."));
+  }
+});

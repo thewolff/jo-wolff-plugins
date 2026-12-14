@@ -272,17 +272,23 @@ export async function handle(input, { env = process.env, startedAt = runnerStart
   // Block mode applies on Stop only, to the final reply's mechanical findings (lib/block.mjs).
   const blocking = src.event === "Stop" && blockEnabled(env);
   const failedOpen = [];
+  // The final reply's own zero-label condition, judged on its own labels and length, whatever the
+  // posted Band replies carry: an unlabeled long final reply after tool work blocks even when a
+  // Band reply has labels. Warn mode below is unchanged (it looks at every part together).
+  if (blocking && !finalStatements.length) {
+    const own = zeroLabelCount(text, session, { env, who: src.who });
+    if (own) {
+      const gate = blockGate(input, session, { zero: { count: own.count, boundaryFound: own.boundaryFound, chars: text.trim().length } }, { env });
+      if (gate.block) return gate.block;
+      if (gate.failed) failedOpen.push(gate.failed);
+    }
+  }
   if (!statements.length) {
     const combined = [text, ...band.map((b) => b.text)].filter(Boolean).join("\n\n");
     const zero = zeroLabelCount(combined, session, { env, who: src.who });
     if (!zero) return null;
     const warning = renderZeroLabel({ count: zero.count, boundaryFound: zero.boundaryFound, who: src.who });
-    // Blocked only when the final reply is long enough on its own: Band text pushing it over warns.
-    if (blocking && text.trim().length >= zero.minChars) {
-      const gate = blockGate(input, session, { zero: { count: zero.count, boundaryFound: zero.boundaryFound, chars: text.trim().length } }, { env });
-      if (gate.block) return gate.block;
-      if (gate.failed) failedOpen.push(gate.failed);
-    }
+    // Any block was decided above on the final reply alone: Band text pushing it over only warns.
     return { systemMessage: [...failedOpen, warning].join("\n") };
   }
   const findings = [];
