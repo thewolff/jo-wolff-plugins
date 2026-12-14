@@ -13,7 +13,8 @@
 // (hookSpecificOutput.additionalContext on SubagentStop keeps the subagent running) and never
 // blocks. The zero-label rule has no character floor here (a subagent's report stands in for its
 // work); its tool-call floor applies, and it skips Claude Code's internal agents (empty
-// agent_type). skipped.log lines name this file.
+// agent_type). skipped.log lines name this file. Block mode (`"block": true`) never applies here:
+// a SubagentStop is never blocked, whatever the config says.
 //
 // How it fails: as the Stop hook (its header says how): stdin not JSON, a thrown error or no answer
 // at the deadline → the runner logs it to ${XDG_STATE_HOME:-~/.local/state}/output-types/errors.log
