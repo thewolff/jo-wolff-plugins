@@ -26,5 +26,5 @@ person stopped by a hook, or an agent whose skill failed, reads one line and kno
 - The script is missing (`no such file`): the plugin is not installed where `CLAUDE_PLUGIN_ROOT`
   points. Tell the person; do the step by hand if it can be done by hand, and say that you did.
 
-The scenario that proves the hook's first outcome is `evals/user-prompt-submit.scenario.json`; `ledger gate check` fails
+The scenario that proves the hook's first outcome is `evals/prompt-work-injects.scenario.json`; `ledger gate check` fails
 this section until it names one that exists.

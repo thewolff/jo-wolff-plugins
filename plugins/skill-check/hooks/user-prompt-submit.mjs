@@ -1,37 +1,78 @@
 #!/usr/bin/env node
-// hooks/user-prompt-submit.mjs — the skill-check plugin's UserPromptSubmit hook. Runs under lib/hook-runner.mjs: exit 0
-// always; a fault is one errors.log line and a systemMessage, never a deny or block.
+// hooks/user-prompt-submit.mjs — skill-check's UserPromptSubmit hook. Runs under
+// lib/hook-runner.mjs: exit 0 always; a fault is one errors.log line and a systemMessage, never a
+// deny or block.
 //
-// What it does: (write the rule here, one sentence, and its deny or block text if it has one).
+// What it does: classifies the prompt (lib/trivial.mjs, the one place skip rules live) and writes
+// the turn's marker record (lib/records.mjs) with `status: "checked"` or `"skip"` and the reason.
+// A checked prompt gets lib/text.mjs INJECT_TEXT as additionalContext: the agent is asked to load
+// the skills that apply with the Skill tool and to write one `Skills: …` line. A skipped prompt
+// gets nothing. `mode: off` (config file, SKILL_CHECK=off or SKILL_CHECK_MODE=off) prints nothing
+// and writes nothing. It never blocks.
 //
-// How it fails: stdin not JSON, a thrown error, or no answer in 4 s (handle() runs on a worker
-// thread; the runner's timer on the main thread fires whatever it is doing) → the runner logs it
-// to ${XDG_STATE_HOME:-~/.local/state}/skill-check/errors.log and allows. Anything this hook reads
-// (a config file, a state file) that is missing or unreadable → treat as "no rule applies" and
-// return null; say so in a systemMessage only when the person needs to know.
+// How it fails: config unreadable → observe defaults, still injects, one errors.log line and a
+// systemMessage. Marker write fails → still injects, errors.log line and the systemMessage
+// `skill-check UserPromptSubmit failed open: could not record the turn`; that turn's Stop then
+// finds no marker and checks nothing. No prompt_id (Claude) or turn_id (Codex) → still injects,
+// no record. Stdin not JSON, a throw, or no answer in 4 s → the runner logs it and allows.
 //
-// Deny or block text, when there is one, names the command that gets the person out of it,
-// in backticks: `skill-check: <what stopped and why>; run \`<command>\` to <fix>`.
-//
-// handle() runs on a worker thread, which is what makes the deadline hold. So: return the
-// answer as a plain JSON-able object (the runner prints it; a value that cannot be cloned, a
-// function or a class instance, is a logged fault); never process.exit() or write to stdout
-// yourself (the worker's stdout is piped through the runner, but only what the runner prints
-// is the hook's answer, and an exit from the thread is "ended without an answer"); a
-// subprocess needs its cwd passed explicitly (the thread's process.cwd() is the runner's, not
-// something the host set for the hook: use input.cwd); and env is the runner's copy, so set
-// what a child needs on the spawn's env, not on process.env.
+// On Codex (PLUGIN_ROOT set): the turn key is `turn:<turn_id>`; output goes through codexOutput;
+// a checked turn in observe or block mode also records its prompt in skill-check's Codex tool log
+// (lib/harness.mjs recordPrompt), the opener the Stop hook looks for; a failed recordPrompt does
+// not stop the inject (that turn later reads as unchecked).
 
-import { runHook, invokedDirectly } from "../lib/hook-runner.mjs";
+import { logError, runHook, invokedDirectly } from "../lib/hook-runner.mjs";
+import { codexOutput, codexRunOptions, harnessOf, recordPrompt } from "../lib/harness.mjs";
+import { readConfig } from "../lib/config.mjs";
+import { PLUGIN, createRecord, turnKeyOf } from "../lib/records.mjs";
+import { classify } from "../lib/trivial.mjs";
+import { INJECT_TEXT, failedOpen } from "../lib/text.mjs";
 
-/**
- * @param {object} input  the host's JSON for this event
- * @returns {object|null}  the hook's JSON output, or null for "nothing to say"
- */
+const EVENT = "UserPromptSubmit";
+
 export function handle(input, { env = process.env } = {}) {
-  void input;
-  void env;
-  return null;
+  const cfg = readConfig(env);
+  if (cfg.mode === "off") return null;
+  const harness = harnessOf(env) === "codex" ? "codex" : "claude";
+  const notes = [];
+  if (cfg.error) {
+    logError(PLUGIN, EVENT, cfg.error, env);
+    notes.push("config unreadable, using observe defaults");
+  }
+  const c = classify(input?.prompt);
+  const key = turnKeyOf(input, harness);
+  if (key) {
+    const marker = {
+      session: typeof input.session_id === "string" ? input.session_id : null,
+      promptId: harness === "codex" ? input.turn_id : input.prompt_id,
+      key,
+      harness,
+      at: new Date().toISOString(),
+      mode: cfg.mode,
+      status: c.status,
+      reason: c.reason,
+      band: c.band,
+      from: c.from,
+      transcriptPath: typeof input.transcript_path === "string" ? input.transcript_path : null,
+    };
+    const r = createRecord(env, input.session_id, key, "marker", marker);
+    if (r?.error) {
+      logError(PLUGIN, EVENT, `could not record the turn: ${r.error}`, env);
+      notes.push("could not record the turn");
+    }
+    if (harness === "codex" && r === "created" && c.status === "checked" && (cfg.mode === "observe" || cfg.mode === "block")) {
+      try {
+        recordPrompt(PLUGIN, input, { env });
+      } catch (err) {
+        logError(PLUGIN, EVENT, `could not record the prompt in the Codex tool log: ${err?.message ?? err}`, env);
+      }
+    }
+  }
+  const out = {};
+  if (c.status === "checked") out.hookSpecificOutput = { hookEventName: EVENT, additionalContext: INJECT_TEXT };
+  if (notes.length) out.systemMessage = failedOpen(EVENT, notes.join("; "));
+  if (!Object.keys(out).length) return null;
+  return harness === "codex" ? codexOutput(EVENT, out) : out;
 }
 
-if (invokedDirectly(import.meta.url)) runHook("UserPromptSubmit", import.meta.url, { plugin: "skill-check", quiet: false });
+if (invokedDirectly(import.meta.url)) runHook(EVENT, import.meta.url, { plugin: PLUGIN, quiet: false, ...codexRunOptions(EVENT) });

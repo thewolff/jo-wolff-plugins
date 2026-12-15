@@ -1,0 +1,19 @@
+{
+  "$comment": "An acknowledgement prints nothing; its marker records status skip, reason trivial.",
+  "event": "UserPromptSubmit",
+  "expect": "silent",
+  "sibling": "prompt-work-injects.scenario.json",
+  "stdin": {
+    "session_id": "${SESSION_ID}",
+    "transcript_path": "${TRANSCRIPT}",
+    "cwd": "${CWD}",
+    "prompt_id": "p-eval-1",
+    "hook_event_name": "UserPromptSubmit",
+    "prompt": "ok"
+  },
+  "after": {
+    "commands": [
+      "grep -l \"\\\"reason\\\":\\\"trivial\\\"\" \"$XDG_STATE_HOME/skill-check/turns/${SESSION_ID}\"/*.marker.json"
+    ]
+  }
+}
