@@ -91,7 +91,8 @@ command, these also count: an output word later on its line (printed, returned, 
 with, finished with, answered, …) with the output quoted in code or in double quotes after it,
 words allowed between ("printed the same hash, `682f...`"); "printed nothing", "no output",
 "exited N" or "exit code N" on its line; a next line opening `Output:` or `Result:` that carries
-quoted output or a number; or a `-` or `*` bulleted list on the next line, after an output word
+quoted output or whose value opens with a number ("Output: 46", not "Output: failed after 3
+tries"); or a `-` or `*` bulleted list on the next line, after an output word
 and a closing colon on the command's line or after a bare `Output:` or `Result:` line. A command
 described in words, "printed 0 lines", and a list of paths only are not receipts. A symbol in code is not a command:
 "`` `resolveJudgeCommand` returns null ``" and "`` `handle()` -> null ``" warn. A `**CITE**` needs

@@ -191,6 +191,14 @@ test("CLAIM shape 2: the line after the command opening `Output:` or `Result:` w
   assert.equal(claim("Command: `band daemon status`\n\nOutput: `daemon running`"), NEEDS.CLAIM, "the output line follows the command's line directly");
 });
 
+test("CLAIM shape 2: a number counts only when it opens the Output: or Result: value, not when it sits in prose", () => {
+  assert.equal(claim("Command: `wc -l blocks.log`\nOutput: 46"), null, "a bare number");
+  assert.equal(claim("Command: `npm test`\nResult: 3 passed"), null, "a value opening with a number");
+  assert.equal(claim("Command: `wc -l blocks.log`\n**Output:** 46"), null, "a number after a bold label");
+  assert.equal(claim("Command: `npm test`\nOutput: unavailable after 3 retries"), NEEDS.CLAIM, "a digit inside prose");
+  assert.equal(claim("Command: `npm test`\nResult: not captured; see step 2"), NEEDS.CLAIM, "a digit inside prose");
+});
+
 test("CLAIM shape 3: output in double quotes in place of a code span passes", () => {
   assert.equal(claim("`npx vitest run --project=unit x.test.tsx` printed \"Tests 40 passed (40)\"."), null, "block 46");
   assert.equal(claim("`npx vitest run x.test.tsx` printed “Tests 40 passed (40)”."), null, "curly quotes");

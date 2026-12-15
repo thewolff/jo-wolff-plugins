@@ -255,7 +255,7 @@ function commandEnd(line) {
  * opening the next one; an output word later on the same line with the output quoted in code or in
  * double quotes after it, words allowed between (`` `npm test` printed the count, `tests 134` ``);
  * "printed nothing", "no output", "exited N" or "exit code N" after it on the same line; or a next
- * line opening `Output:` or `Result:` that carries quoted output or a number; or output as a bulleted
+ * line opening `Output:` or `Result:` that carries quoted output or opens its value with a number; or output as a bulleted
  * list (`- x`, `* x`) on the next line, after an output word and a closing colon on the command's line
  * or after a bare `Output:`/`Result:` line. An output word with unquoted output is not enough.
  */
@@ -660,8 +660,12 @@ const OUTPUT_ITEM = String.raw`(?:\x60[^\x60\n]+\x60|"[^"\n]+"|“[^”\n]+”)`
 const LATER_OUTPUT = new RegExp(String.raw`(?:${PAIR_OUTPUT_WORDS})[^\n]*?${OUTPUT_ITEM}`, "i");
 /** After a command, on its line: an explicit report that it printed nothing, or its exit code (commandPair). */
 const NO_OUTPUT = /\b(?:printed|prints) nothing\b|\bno output\b|\bexited \d+\b|\bexit code \d+\b/i;
-/** A line opening `Output:` or `Result:` (after list or quote markers) that carries quoted output or a number. */
-const OUTPUT_LINE = new RegExp(String.raw`^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+|>[ \t]*)*(?:\*\*)?(?:output|result)(?:\*\*)?[ \t]*:.*?(?:${OUTPUT_ITEM}|\d)`, "i");
+/**
+ * A line opening `Output:` or `Result:` (after list or quote markers) that carries quoted output, or
+ * whose value opens with a number ("Output: 46", "Result: 3 passed"). A digit later in prose
+ * ("Output: unavailable after 3 retries") is not output.
+ */
+const OUTPUT_LINE = new RegExp(String.raw`^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+|>[ \t]*)*(?:\*\*)?(?:output|result)(?:\*\*)?[ \t]*:(?:.*?${OUTPUT_ITEM}|(?:\*\*)?[ \t]*\d)`, "i");
 /** After a command, on its line: an output word, then the line ends in a colon, introducing a bulleted list (commandPair). */
 const LIST_OUTPUT_LEAD = new RegExp(String.raw`(?:${PAIR_OUTPUT_WORDS})[^\n]*:[ \t]*$`, "i");
 /** A line that is only `Output:` or `Result:` (after list or quote markers), introducing a bulleted list. */

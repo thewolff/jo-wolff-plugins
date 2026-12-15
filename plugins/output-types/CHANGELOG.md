@@ -9,7 +9,7 @@ All notable changes to output-types are recorded here. The format follows
 
 - The mechanical receipt check accepts seven more `**CLAIM**` receipt shapes, all seen in replies the block-mode hook rejected on 2026-12-14 that named a real command or file and its real output:
   - an output word later on the command's line with words before the quoted output ("printed the same hash, `682f...`");
-  - a next line opening `Output:` or `Result:` that carries a code span, a double-quoted string or a number;
+  - a next line opening `Output:` or `Result:` that carries a code span or a double-quoted string, or whose value opens with a number (a digit later in prose does not count);
   - output in double quotes, straight or curly, in place of a code span;
   - "printed nothing", "prints nothing", "no output", "exited N" or "exit code N" after the command;
   - "has", "ends with", "finished with" and "answered" as output words after a command (the command reading used for the session record is unchanged);
