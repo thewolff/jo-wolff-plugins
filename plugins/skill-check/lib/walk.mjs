@@ -11,7 +11,8 @@
 //   Band reply            posted (result present and not an error, the rule of bandReplies) with
 //                         an accepted `Skills:` line in input.text sets `declared` (band-reply);
 //                         never work
-//   Skill, input.skill    an invocation { name, via: "skill-tool" }; never work
+//   Skill, input.skill    with a result that is present and not an error: an invocation
+//                         { name, via: "skill-tool" }; pending or failed: ignored; never work
 //   Read of a SKILL.md    whose result is not an error and shows a frontmatter `name:` line: an
 //                         invocation { name, via: "read" }; otherwise work
 //   other ignore-list     (DEFAULT_IGNORE_TOOLS) ignored
@@ -35,7 +36,10 @@
 // `.incomplete` marker line timed at or after this turn's prompt, or one that does not parse),
 // turn-start-missing (no prompt line for this turn), record-truncated (a fail-shaped turn with a
 // truncated call), reply-shape-unknown (a fail-shaped turn with an mcp__jam__ call that is not a
-// known Band tool). CODEX_DETECTORS_CONFIRMED stays false until the live captures of a Codex skill
+// known Band tool). The log keeps no success or error field for a call, so a Band reply's
+// delivery is unknown: its `Skills:` line never declares on Codex, and a fail-shaped turn whose
+// only statement is in a Band reply is unchecked / reply-delivery-unknown (checked first).
+// CODEX_DETECTORS_CONFIRMED stays false until the live captures of a Codex skill
 // read and a Codex Band reply exist (plan task 8); while false, a Codex fail never blocks.
 //
 // How it fails: nothing here throws on content; a part of the wrong shape is skipped.
@@ -112,7 +116,9 @@ export function walkItems(items, { skillLoad = () => null, ignore = DEFAULT_IGNO
       continue;
     }
     if (call.name === "Skill") {
-      if (typeof call.input?.skill === "string" && call.input.skill !== "") {
+      // Only a completed, successful Skill call loads a skill (SC-R1): a pending call (no
+      // result) or an error result is counted ignored, neither invoked nor work.
+      if (typeof call.input?.skill === "string" && call.input.skill !== "" && call.result && !call.result.isError) {
         w.invoked.push({ name: call.input.skill, via: "skill-tool" });
         w.firstSkill ??= pos;
         w.counts.invoked++;
@@ -219,11 +225,14 @@ export function codexWalk({ calls, prompts, incomplete = null, turnId, lastMessa
     kind: "call",
     call: { id: c.tool_use_id, name: c.tool_name, input: c.tool_input && typeof c.tool_input === "object" ? c.tool_input : {}, result: { text: c.response_text ?? "", isError: false }, truncated: c.truncated === true },
     pos: { turnOffset: i + 1, partIndex: 0, entryUuid: c.tool_use_id },
-    posted: true,
+    // The tool log keeps a response only as text, with no success or error field, so a Band
+    // reply's delivery cannot be established (SC-R2): its `Skills:` line never declares here.
+    posted: false,
   }));
   if (typeof lastMessage === "string") items.push({ kind: "text", text: lastMessage, pos: { end: true } });
   const w = { ...walkItems(items, { skillLoad: codexSkillLoad }), openerUuid: null };
   if (verdictOf(w, minToolCalls) === "fail") {
+    if (turnCalls.some((c) => c.tool_name === BAND_REPLY_TOOL && typeof c.tool_input?.text === "string" && findStatement(c.tool_input.text))) return { unchecked: "reply-delivery-unknown" };
     if (turnCalls.some((c) => c.truncated === true)) return { unchecked: "record-truncated" };
     if (turnCalls.some((c) => /^mcp__jam__/.test(c.tool_name) && !KNOWN_JAM.has(c.tool_name))) return { unchecked: "reply-shape-unknown" };
   }

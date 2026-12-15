@@ -74,14 +74,55 @@ test("two Codex Stops with the same turn_id (stop_hook_active false, then true) 
   assert.deepEqual([vs[0].harness, vs[0].verdict, vs[0].work], ["codex", "fail", 1]);
 });
 
-test("a Band reply carrying `Skills: research` before a shell call: band-reply, before", () => {
+// SC-R2 (inspection round 2): skill-check's Codex tool log keeps a call's response only as text
+// (lib/harness.mjs recordToolCall), with no success or error field, so a Band reply's delivery
+// cannot be established. A `Skills:` line that only a Band reply carries makes the turn
+// `unchecked` / `reply-delivery-unknown`, never a pass, whatever the response text says.
+// test/fixtures/codex/rejected-band-reply.json is hand-written in the 009 PostToolUse shape (no
+// capture of a rejected Codex Band reply exists yet).
+const REJECTED = JSON.parse(readFileSync(join(FIXTURES, "codex", "rejected-band-reply.json"), "utf8")).payload;
+const rejected = (env) => recordToolCall("skill-check", { ...REJECTED, session_id: SID, turn_id: TID }, { env });
+
+test("SC-R2: a rejected Band reply carrying `Skills: research`, then work: unchecked / reply-delivery-unknown, not pass-statement", () => {
+  const { env } = cbox({ config: { mode: "block" } });
+  ups(env);
+  rejected(env);
+  bash(env, "ls");
+  const r = stop(env);
+  const [v] = verdictOf(env);
+  assert.deepEqual([v.verdict, v.uncheckedReason], ["unchecked", "reply-delivery-unknown"]);
+  assert.deepEqual([r.status, r.stdout], [0, ""]);
+  assert.deepEqual(ofKind(records(env, SID), "block"), []);
+});
+
+test("SC-R2: a Band reply whose response text looks posted is still unchecked: delivery is not guessed from text", () => {
   const { env } = cbox();
   ups(env);
   call(env, "mcp__jam__jam_reply_to_message", { message_id: "m", text: "On it.\nSkills: research" }, "Reply posted");
   bash(env, "ls");
   stop(env);
   const [v] = verdictOf(env);
-  assert.deepEqual([v.verdict, v.declared.source, v.declared.names, v.statementOrder], ["pass-statement", "band-reply", ["research"], "before"]);
+  assert.deepEqual([v.verdict, v.uncheckedReason], ["unchecked", "reply-delivery-unknown"]);
+});
+
+test("SC-R2: the same turn with `Skills: none` in last_assistant_message passes on that line (end), not on the reply", () => {
+  const { env } = cbox();
+  ups(env);
+  rejected(env);
+  bash(env, "ls");
+  stop(env, { last_assistant_message: "Done.\nSkills: none" });
+  const [v] = verdictOf(env);
+  assert.deepEqual([v.verdict, v.declared.source, v.statementOrder], ["pass-none", "assistant-text", "end"]);
+});
+
+test("SC-R2: a shell-read skill load passes even when a Band reply also carries the line", () => {
+  const { env } = cbox();
+  ups(env);
+  rejected(env);
+  bash(env, "cat /x/research/SKILL.md", SKILL_MD);
+  bash(env, "ls");
+  stop(env);
+  assert.equal(verdictOf(env)[0].verdict, "pass-skill");
 });
 
 test("a statement only in last_assistant_message: statementOrder end", () => {

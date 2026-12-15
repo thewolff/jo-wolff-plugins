@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { readSession, toolCallsOf, turnStartIndex } from "../lib/transcript.mjs";
 import { skillNameOf, verdictOf, walkClaude } from "../lib/walk.mjs";
-import { DERIVED, captured, writeTranscript } from "./derive.mjs";
+import { DERIVED, asst, captured, derive, result, use, writeTranscript } from "./derive.mjs";
 import { FIXTURES } from "./helpers.mjs";
 
 const walkOf = (entries) => walkClaude({ entries, whole: true });
@@ -147,4 +147,28 @@ test("skillNameOf: the frontmatter name, with or without the Read prefix; none o
   assert.equal(skillNameOf("50\tsome text\n51\tname: not-frontmatter\n"), null);
   assert.equal(skillNameOf("cat: /x/SKILL.md: No such file or directory"), null);
   assert.equal(skillNameOf(""), null);
+});
+
+// SC-R1 (inspection round 2): a Skill call counts as a loaded skill only when its result is
+// present and not an error. A failed or still-pending Skill call is neither an invocation nor
+// work (it is counted ignored), so a turn of work after it with no declaration is `fail`.
+for (const [label, entries] of [
+  ["failed (is_error result)", [asst([use("sk-1", "Skill", { skill: "research" })]), result("sk-1", "Unknown skill: research", true)]],
+  ["pending (no result)", [asst([use("sk-1", "Skill", { skill: "research" })])]],
+]) {
+  test(`SC-R1: a ${label} Skill call then work, no declaration: not invoked, verdict fail`, () => {
+    const e = derive([{ at: 1, entries }]);
+    const w = walkOf(e);
+    assert.deepEqual([w.invoked, w.firstSkill, w.declared, w.work], [[], null, null, 8]);
+    assert.equal(verdictOf(w, 1), "fail");
+    assertSelfCheck(e, w);
+  });
+}
+
+test("SC-R1 control: the same Skill call with a successful result is invoked, verdict pass-skill", () => {
+  const e = derive([{ at: 1, entries: [asst([use("sk-1", "Skill", { skill: "research" })]), result("sk-1", "Launching skill: research")] }]);
+  const w = walkOf(e);
+  assert.deepEqual(w.invoked, [{ name: "research", via: "skill-tool" }]);
+  assert.equal(verdictOf(w, 1), "pass-skill");
+  assertSelfCheck(e, w);
 });

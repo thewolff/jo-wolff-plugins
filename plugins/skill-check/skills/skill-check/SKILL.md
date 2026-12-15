@@ -53,6 +53,7 @@ brb words and Band permission answers get no `skill-check:` line and are not che
   `partial`. Do not read it as the week's figure; check `errors.log` for marker write faults.
 - **On Codex.** Until the live captures confirm how Codex reads a skill and posts a Band reply,
   a failing Codex turn is recorded and never blocked, and a turn whose tool log is missing,
-  incomplete or truncated is recorded `unchecked` with the reason.
+  incomplete or truncated is recorded `unchecked` with the reason. On Codex a `Skills:` line in a
+  Band reply does not count (its delivery cannot be confirmed): put the line in the final reply too.
 
 The scenario that proves the hook's first outcome is `evals/prompt-work-injects.scenario.json`.
