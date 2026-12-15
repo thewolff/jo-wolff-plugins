@@ -5,9 +5,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createRecord, recordPath } from "../lib/records.mjs";
+import { createRecord, recordPath, turnsRoot } from "../lib/records.mjs";
 import { DERIVED, captured } from "./derive.mjs";
 import { FIXTURES, ROOT, box } from "./helpers.mjs";
 
@@ -250,4 +250,146 @@ test("a marker outside the window is not counted; an old transcript is not read"
   const m = measure(env, ["--hours", "7"]);
   assert.match(m.out, /^markers: 0 /m);
   assert.match(m.out, /^coverage: unknown \(transcripts absent\)$/m);
+});
+
+// Round 3 (cross-lab review): a discovery or metadata failure is a coverage failure. Listing the
+// projects root, listing a project directory, stat'ing a transcript, listing turns/ or a session
+// directory, and reading a record file each count, so the primary figure is never unqualified
+// beside data the scan could not see. chmod does not restrict root, so these skip under root.
+const ROOT_SKIP = process.getuid?.() === 0 && "running as root: chmod 000 does not stop root from reading, so the failure cannot be produced";
+
+/** Run `fn` with `path` chmod'ed to `mode`, restoring 0o755 and removing `cleanup` afterwards. */
+function withMode(path, mode, cleanup, fn) {
+  chmodSync(path, mode);
+  try {
+    return fn();
+  } finally {
+    chmodSync(path, 0o755);
+    rmSync(cleanup, { recursive: true, force: true });
+  }
+}
+
+/** A transcript in project directory `project` (beside the default `p`). */
+function transcriptIn(env, project, name, entries) {
+  const dir = join(env.HOME, ".claude", "projects", project);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, `${name}.jsonl`), `${entries.map((e) => JSON.stringify({ ...e, timestamp: ago(30) })).join("\n")}\n`);
+  return dir;
+}
+
+test("one readable project beside one unlistable project: parse health FAILED, primary partial", { skip: ROOT_SKIP }, () => {
+  const { root, env } = box();
+  transcript(env, "a", bandTurn(DERIVED["text-statement-first"]()));
+  const hidden = transcriptIn(env, "q", "b", bandTurn());
+  marker(env, "a", "p1");
+  verdict(env, "a", "p1", PASS_NONE);
+  const m = withMode(hidden, 0o000, root, () => measure(env, ["--hours", "7"]));
+  assert.equal(m.status, 0, m.stderr);
+  assert.match(m.out, /^parse health: FAILED \(unreadable files 0, .*, unlistable directories 1, non-object lines 0\)$/m);
+  assert.match(m.out, /^coverage: unknown \(transcript parse failed\)$/m);
+  assert.match(m.out, /^primary \(partial\): 1 of 1 usable checked Band turns pass \(100%\)$/m);
+  assert.doesNotMatch(m.out, /^primary: /m);
+});
+
+test("control: the same two projects, both readable, give parse health ok and an unqualified figure", () => {
+  const { env } = box();
+  transcript(env, "a", bandTurn(DERIVED["text-statement-first"]()));
+  marker(env, "a", "p1");
+  verdict(env, "a", "p1", PASS_NONE);
+  transcriptIn(env, "q", "b", DERIVED["dup-skill"]()); // not a Band session, so the counts still agree
+  const m = measure(env, ["--hours", "7"]);
+  assert.match(m.out, /^parse health: ok$/m);
+  assert.match(m.out, /^records: ok$/m);
+  assert.match(m.out, /^primary: 1 of 1 usable checked Band turns pass \(100%\)$/m);
+});
+
+test("a transcript whose stat fails counts as an unreadable file: parse health FAILED, primary partial", { skip: ROOT_SKIP }, () => {
+  const { root, env } = box();
+  const dir = join(env.HOME, ".claude", "projects", "p");
+  transcript(env, "a", bandTurn(DERIVED["text-statement-first"]()));
+  marker(env, "a", "p1");
+  verdict(env, "a", "p1", PASS_NONE);
+  // r-- without x: the directory lists, but nothing in it can be stat'ed.
+  const m = withMode(dir, 0o444, root, () => measure(env, ["--hours", "7"]));
+  assert.match(m.out, /^parse health: FAILED \(unreadable files 1, /m);
+  assert.match(m.out, /^primary \(partial\): /m);
+});
+
+test("an unlistable projects root is a parse failure, not transcripts absent", { skip: ROOT_SKIP }, () => {
+  const { root, env } = box();
+  transcript(env, "a", bandTurn(DERIVED["text-statement-first"]()));
+  marker(env, "a", "p1");
+  verdict(env, "a", "p1", PASS_NONE);
+  const m = withMode(join(env.HOME, ".claude", "projects"), 0o000, root, () => measure(env, ["--hours", "7"]));
+  assert.match(m.out, /unlistable directories 1, /);
+  assert.match(m.out, /^coverage: unknown \(transcript parse failed\)$/m);
+  assert.match(m.out, /^primary \(partial\): /m);
+});
+
+test("a plain file in the projects root (ENOTDIR) is skipped silently: parse health ok", () => {
+  const { env } = box();
+  transcript(env, "a", bandTurn(DERIVED["text-statement-first"]()));
+  writeFileSync(join(env.HOME, ".claude", "projects", ".DS_Store"), "x");
+  marker(env, "a", "p1");
+  verdict(env, "a", "p1", PASS_NONE);
+  const m = measure(env, ["--hours", "7"]);
+  assert.match(m.out, /^parse health: ok$/m);
+  assert.match(m.out, /^primary: 1 of 1 /m);
+});
+
+test("a JSON line that is not an object counts in parse health", () => {
+  const { env } = box();
+  transcript(env, "a", bandTurn(DERIVED["text-statement-first"]()), { raw: ["42"] });
+  marker(env, "a", "p1");
+  verdict(env, "a", "p1", PASS_NONE);
+  const m = measure(env, ["--hours", "7"]);
+  assert.match(m.out, /^parse health: FAILED \(.*non-object lines 1\)$/m);
+  assert.match(m.out, /^primary \(partial\): /m);
+});
+
+test("an unlistable turns/ session directory: records FAILED, primary partial", { skip: ROOT_SKIP }, () => {
+  const { root, env } = box();
+  transcript(env, "a", bandTurn(DERIVED["text-statement-first"]()));
+  marker(env, "a", "p1");
+  verdict(env, "a", "p1", PASS_NONE);
+  marker(env, "b", "p2");
+  const hidden = recordPath(env, "b", "prompt:p2", "marker").replace(/\/[^/]+$/, "");
+  const m = withMode(hidden, 0o000, root, () => measure(env, ["--hours", "7"]));
+  assert.match(m.out, /^records: FAILED \(unlistable directories 1, unreadable record files 0, malformed markers in window 0\)$/m);
+  assert.match(m.out, /^primary \(partial\): 1 of 1 /m);
+  assert.match(m.out, /^partial: the turn records could not all be read /m);
+});
+
+test("an unlistable turns/ root: records FAILED, primary partial", { skip: ROOT_SKIP }, () => {
+  const { root, env } = box();
+  transcript(env, "a", bandTurn(DERIVED["text-statement-first"]()));
+  marker(env, "a", "p1");
+  verdict(env, "a", "p1", PASS_NONE);
+  const m = withMode(turnsRoot(env), 0o000, root, () => measure(env, ["--hours", "7"]));
+  assert.match(m.out, /^records: FAILED \(unlistable directories 1, /m);
+  assert.match(m.out, /^primary \(partial\): /m);
+});
+
+test("an unreadable record file: records FAILED, primary partial", { skip: ROOT_SKIP }, () => {
+  const { root, env } = box();
+  transcript(env, "a", bandTurn(DERIVED["text-statement-first"]()));
+  marker(env, "a", "p1");
+  verdict(env, "a", "p1", PASS_NONE);
+  marker(env, "b", "p2");
+  const m = withMode(recordPath(env, "b", "prompt:p2", "marker"), 0o000, root, () => measure(env, ["--hours", "7"]));
+  assert.match(m.out, /unreadable record files 1, malformed markers in window 0\)$/m);
+  assert.match(m.out, /^primary \(partial\): /m);
+});
+
+test("a marker file in the window that does not parse: records FAILED, primary partial", () => {
+  const { env } = box();
+  transcript(env, "a", bandTurn(DERIVED["text-statement-first"]()));
+  marker(env, "a", "p1");
+  verdict(env, "a", "p1", PASS_NONE);
+  const bad = recordPath(env, "b", "prompt:p2", "marker");
+  mkdirSync(bad.replace(/\/[^/]+$/, ""), { recursive: true });
+  writeFileSync(bad, "{not json");
+  const m = measure(env, ["--hours", "7"]);
+  assert.match(m.out, /^records: FAILED \(unlistable directories 0, unreadable record files 0, malformed markers in window 1\)$/m);
+  assert.match(m.out, /^primary \(partial\): /m);
 });
