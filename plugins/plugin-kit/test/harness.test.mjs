@@ -179,16 +179,34 @@ test("recorder (Records): main 009, 015, 026, 031, 037 in order yield five lines
 });
 
 // The Claude baseline is main as merged (b143e15): main may change Claude files; this branch may not.
-test("recorder (Claude never runs it): Claude's hooks.json equals main's at b143e15 (the merge of origin/main), its manifest differs only in the release version, and neither names the recorder", () => {
+const CLAUDE_BASE = "b143e15";
+const atBase = (path) => spawnSync("git", ["show", `${CLAUDE_BASE}:${path}`], { cwd: REPO, encoding: "utf8" });
+const claudeFiles = (list) => list.filter((f) => /^plugins\/[^/]+\/(hooks\/hooks\.json|\.claude-plugin\/plugin\.json)$/.test(f)).sort();
+// Plan D6 (part 2, reviewed): Ledger's handlers moved from command "node" + args [script] to one command string.
+const d6 = (hooks) => JSON.parse(JSON.stringify(hooks), (k, v) => (v && v.command === "node" && Array.isArray(v.args) && v.args.length === 1 ? (({ args, ...rest }) => ({ ...rest, command: `node "${args[0]}"` }))(v) : v));
+
+test("U3 invariant: every plugin's Claude hooks.json and .claude-plugin manifest equal main's at b143e15, except the release version and Ledger's reviewed D6 handler strings", () => {
+  const base = claudeFiles(spawnSync("git", ["ls-tree", "-r", "--name-only", CLAUDE_BASE, "plugins"], { cwd: REPO, encoding: "utf8" }).stdout.split("\n"));
+  const head = claudeFiles(readdirSync(join(REPO, "plugins")).flatMap((p) => [`plugins/${p}/hooks/hooks.json`, `plugins/${p}/.claude-plugin/plugin.json`]).filter((f) => existsSync(join(REPO, f))));
+  assert.deepEqual(head, base, "the set of Claude hook files and manifests changed");
+  assert.ok(base.length >= 26, `only ${base.length} files compared`);
+  for (const f of base) {
+    const then = atBase(f).stdout;
+    const now = readFileSync(join(REPO, f), "utf8");
+    if (f.endsWith("plugin.json")) {
+      const t = JSON.parse(then);
+      assert.deepEqual({ ...JSON.parse(now), version: t.version }, t, `${f}: changed beyond its version`);
+    } else if (f === "plugins/ledger/hooks/hooks.json") {
+      assert.deepEqual(JSON.parse(now), d6(JSON.parse(then)), `${f}: changed beyond the D6 handler strings`);
+    } else {
+      assert.equal(now, then, `${f}: changed since ${CLAUDE_BASE}`);
+    }
+  }
+});
+
+test("recorder (Claude never runs it): neither Claude file names the recorder; hooks.codex.json does", () => {
   for (const p of ["output-types", "ctx-watch"]) {
-    const files = [`plugins/${p}/.claude-plugin/plugin.json`, `plugins/${p}/hooks/hooks.json`];
-    const r = spawnSync("git", ["diff", "--quiet", "b143e15", "--", files[1]], { cwd: REPO });
-    assert.equal(r.status, 0, `${p}: hooks.json changed since b143e15`);
-    // The manifest's only change is the version bump the release gate requires (U11).
-    const then = JSON.parse(spawnSync("git", ["show", `b143e15:${files[0]}`], { cwd: REPO, encoding: "utf8" }).stdout);
-    const now = JSON.parse(readFileSync(join(REPO, files[0]), "utf8"));
-    assert.deepEqual({ ...now, version: then.version }, then, `${p}: plugin.json changed beyond its version`);
-    for (const f of files) assert.equal(readFileSync(join(REPO, f), "utf8").includes("codex-tool-log"), false, f);
+    for (const f of [`plugins/${p}/.claude-plugin/plugin.json`, `plugins/${p}/hooks/hooks.json`]) assert.equal(readFileSync(join(REPO, f), "utf8").includes("codex-tool-log"), false, f);
     assert.equal(readFileSync(join(REPO, `plugins/${p}/hooks/hooks.codex.json`), "utf8").includes("codex-tool-log"), true);
   }
 });
