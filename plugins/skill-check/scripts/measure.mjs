@@ -12,12 +12,14 @@
 //                 tally as the plan's baseline.py, test/fixtures/baseline.py, so the two agree)
 //   parse health  ok, or FAILED when a file or line is unreadable, or tool_result parts exist and
 //                 no tool_use part was parsed; zero Skill calls with a clean parse is a valid zero
-//   INCOMPLETE COVERAGE / coverage: unknown, above the per-harness sections when it applies
+//   INCOMPLETE COVERAGE / coverage: unknown (transcripts absent, or transcript parse failed),
+//                 above the per-harness sections when it applies
 //   per harness   markers (mode, status, skip reasons); marker coverage; verdicts by kind;
 //                 verdict coverage (usable, missing, malformed, unchecked by reason, pending,
 //                 unobserved-inject); the primary metric (share of usable checked Band turns,
-//                 exempt-notools left out, that pass), labelled `(partial)` with a count when
-//                 coverage is incomplete or a checked turn lacks a usable verdict; Skill calls from
+//                 exempt-notools left out, that pass), labelled `(partial)` with a reason line when
+//                 coverage is incomplete or unknown (transcripts absent, parse failed, or Codex,
+//                 which has no independent count) or a checked turn lacks a usable verdict; Skill calls from
 //                 verdict `invoked`; declarations by source and order; recorded blocks (an upper
 //                 bound on emitted) and block-unrecorded; orphans (a verdict or block with no marker)
 // --sample <verdict> <n> then prints n random usable verdicts of that kind with the declared line,
@@ -239,8 +241,11 @@ export function report(opts, env = process.env) {
 
   // Claude marker coverage against transcript Band prompts.
   const claudeBand = unique.filter((t) => (t.marker.harness ?? "claude") === "claude" && t.marker.band === true && t.marker.reason !== "pushed");
+  // The independent check is unavailable when there are no transcripts, and failed when they did
+  // not parse (the Band prompt count cannot be trusted); either way the primary figure is partial.
+  const coverageUnknown = transcriptsAbsent ? "transcripts absent" : parseFailed(h) ? "transcript parse failed" : null;
   let incomplete = null;
-  if (transcriptsAbsent) lines.push("coverage: unknown (transcripts absent)");
+  if (coverageUnknown) lines.push(`coverage: unknown (${coverageUnknown})`);
   else if (claudeBand.length < 0.95 * tx.incoming) incomplete = `markers short by ${tx.incoming - claudeBand.length} (${claudeBand.length} Band markers for ${tx.incoming} transcript Band prompts)`;
   else if (claudeBand.length > tx.incoming) incomplete = `transcripts short by ${claudeBand.length - tx.incoming} (${claudeBand.length} Band markers for ${tx.incoming} transcript Band prompts)`;
   if (incomplete) lines.push(`INCOMPLETE COVERAGE: ${incomplete}`);
@@ -254,7 +259,8 @@ export function report(opts, env = process.env) {
     const markers = ts.map((t) => t.marker);
     const skips = markers.filter((m) => m.status === "skip");
     lines.push(`markers: ${markers.length} (mode ${list(tally(markers, (m) => m.mode), ["observe", "inject", "block"])}; checked ${markers.length - skips.length}, skip ${skips.length}${skips.length ? `; skip reasons: ${list(tally(skips, (m) => m.reason))}` : ""})`);
-    if (harness === "codex") lines.push("coverage: unknown (no independent Codex prompt count)");
+    const unknownWhy = harness === "codex" ? "no independent Codex prompt count" : coverageUnknown;
+    if (harness === "codex") lines.push(`coverage: unknown (${unknownWhy})`);
     else if (!transcriptsAbsent) {
       const ats = markers.map((m) => m.at).sort();
       lines.push(`marker coverage: records ${ats[0] ?? "-"} to ${ats.at(-1) ?? "-"}; transcript Band prompts ${tx.incoming}, Band markers ${claudeBand.length} (${pct(claudeBand.length, tx.incoming)})`);
@@ -278,8 +284,9 @@ export function report(opts, env = process.env) {
     const observed = gaps + classes.usable;
     const bandUsable = usable.filter((t) => t.marker.band === true && t.verdict.verdict !== "exempt-notools");
     const passed = bandUsable.filter((t) => PASSES.has(t.verdict.verdict)).length;
-    const partial = gaps > 0 || (harness === "claude" && incomplete !== null);
+    const partial = gaps > 0 || (harness === "claude" && incomplete !== null) || unknownWhy !== null;
     lines.push(`primary${partial ? " (partial)" : ""}: ${passed} of ${bandUsable.length} usable checked Band turns pass (${pct(passed, bandUsable.length)})`);
+    if (unknownWhy) lines.push(`partial: coverage unknown (${unknownWhy}), so turns with no marker cannot be counted`);
     if (gaps > 0) lines.push(`partial: ${gaps} of ${observed} observed checked turns lack a usable verdict (missing ${classes.missing}, malformed ${classes.malformed}, unchecked ${classes.unchecked})`);
     const invoked = usable.flatMap((t) => (Array.isArray(t.verdict.invoked) ? t.verdict.invoked : []));
     lines.push(`Skill calls: ${invoked.length} (from verdict invoked)`);

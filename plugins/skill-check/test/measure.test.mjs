@@ -104,6 +104,33 @@ test("a truncated JSON line in a transcript reports a parse failure", () => {
   assert.match(m.out, /^parse health: FAILED \(unreadable files 0, non-JSON lines 1, /m);
 });
 
+const PASS_NONE = { verdict: "pass-none", declared: { none: true, names: [], text: "Skills: none", source: "assistant-text", pos: null }, statementOrder: "before", order: "before" };
+
+test("a malformed transcript whose Band prompt count matches the markers: coverage unknown, primary partial", () => {
+  const { env } = box();
+  transcript(env, "a", bandTurn(DERIVED["text-statement-first"]()), { raw: ["{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_u"] });
+  marker(env, "a", "p1");
+  verdict(env, "a", "p1", PASS_NONE);
+  const m = measure(env, ["--hours", "7"]);
+  assert.equal(m.status, 0, m.stderr);
+  assert.match(m.out, /^parse health: FAILED /m);
+  assert.match(m.out, /^coverage: unknown \(transcript parse failed\)$/m);
+  assert.match(m.out, /^primary \(partial\): 1 of 1 usable checked Band turns pass \(100%\)$/m);
+  assert.match(m.out, /^partial: coverage unknown \(transcript parse failed\), /m);
+  assert.doesNotMatch(m.out, /^primary: /m);
+});
+
+test("no transcripts at all: the primary figure is partial, never an unqualified 100%", () => {
+  const { env } = box();
+  marker(env, "a", "p1");
+  verdict(env, "a", "p1", PASS_NONE);
+  const m = measure(env, ["--hours", "7"]);
+  assert.equal(m.status, 0, m.stderr);
+  assert.match(m.out, /^coverage: unknown \(transcripts absent\)$/m);
+  assert.match(m.out, /^primary \(partial\): 1 of 1 usable checked Band turns pass \(100%\)$/m);
+  assert.match(m.out, /^partial: coverage unknown \(transcripts absent\), /m);
+});
+
 test("verdict coverage classes: missing, malformed, malformed, pending, unobserved-inject; the first three make the metric partial", () => {
   const { env } = box();
   transcript(env, "a", bandTurn());
@@ -181,6 +208,7 @@ test("Codex records print in their own section with coverage unknown", () => {
   const m = measure(env, ["--hours", "7"]);
   assert.match(m.out, /^== harness codex ==$/m);
   assert.match(m.out, /^coverage: unknown \(no independent Codex prompt count\)$/m);
+  assert.match(m.out, /^partial: coverage unknown \(no independent Codex prompt count\), /m);
   assert.match(m.out, /statementOrder before 0, after 0, end 1/);
 });
 
