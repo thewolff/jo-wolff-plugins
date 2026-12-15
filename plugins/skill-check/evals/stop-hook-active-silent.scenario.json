@@ -1,0 +1,2532 @@
+{
+  "$comment": "stop_hook_active true (a re-stop after any hook blocked): never a bounce and no verdict, in block mode. Transcript: the captured Band turn (test/fixtures/cc-band-reply.jsonl, 8 work calls, no Skill call, no Skills line).",
+  "event": "Stop",
+  "expect": "silent",
+  "sibling": "stop-block-once.scenario.json",
+  "setup": {
+    "files": {
+      "${XDG_CONFIG_HOME}/skill-check/config.json": "{\"mode\":\"block\"}"
+    }
+  },
+  "before": [
+    {
+      "event": "UserPromptSubmit",
+      "stdin": {
+        "session_id": "${SESSION_ID}",
+        "transcript_path": "${TRANSCRIPT}",
+        "cwd": "${CWD}",
+        "prompt_id": "p-eval-1",
+        "hook_event_name": "UserPromptSubmit",
+        "prompt": "review the diff in this repo for security problems"
+      }
+    }
+  ],
+  "transcript": [
+    {
+      "parentUuid": "00000000-0000-4000-8000-000000000001",
+      "isSidechain": false,
+      "promptId": "00000000-0000-4000-8000-000000000002",
+      "type": "user",
+      "message": {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Band room message (redacted stand-in): does the handler return early on a missing id?"
+          }
+        ]
+      },
+      "uuid": "00000000-0000-4000-8000-000000000003",
+      "timestamp": "2026-01-01T00:00:00.000Z",
+      "permissionMode": "auto",
+      "promptSource": "sdk",
+      "turnOrigin": "sdk",
+      "turnPosition": {
+        "promptIndex": 0,
+        "turnIndex": 9
+      },
+      "userType": "external",
+      "entrypoint": "sdk-cli",
+      "cwd": "/work",
+      "sessionId": "00000000-0000-4000-8000-000000000004",
+      "version": "redacted-2",
+      "gitBranch": "redacted-3"
+    },
+    {
+      "parentUuid": "00000000-0000-4000-8000-000000000003",
+      "isSidechain": false,
+      "attachment": {
+        "type": "hook_additional_context",
+        "content": [
+          "redacted-4"
+        ],
+        "hookName": "redacted-5",
+        "toolUseID": "redacted-6",
+        "hookEvent": "redacted-7"
+      },
+      "type": "attachment",
+      "uuid": "00000000-0000-4000-8000-000000000005",
+      "timestamp": "2026-01-01T00:00:01.000Z",
+      "rendered": [
+        {
+          "content": "redacted-8"
+        }
+      ],
+      "renderedRole": "system",
+      "userType": "external",
+      "entrypoint": "sdk-cli",
+      "cwd": "/work",
+      "sessionId": "00000000-0000-4000-8000-000000000004",
+      "version": "redacted-9",
+      "gitBranch": "redacted-10"
+    },
+    {
+      "parentUuid": "00000000-0000-4000-8000-000000000005",
+      "isSidechain": false,
+      "attachment": {
+        "type": "hook_additional_context",
+        "content": [
+          "redacted-11"
+        ],
+        "hookName": "redacted-12",
+        "toolUseID": "redacted-13",
+        "hookEvent": "redacted-14"
+      },
+      "type": "attachment",
+      "uuid": "00000000-0000-4000-8000-000000000006",
+      "timestamp": "2026-01-01T00:00:02.000Z",
+      "rendered": [
+        {
+          "content": "redacted-15"
+        }
+      ],
+      "renderedRole": "system",
+      "userType": "external",
+      "entrypoint": "sdk-cli",
+      "cwd": "/work",
+      "sessionId": "00000000-0000-4000-8000-000000000004",
+      "version": "redacted-16",
+      "gitBranch": "redacted-17"
+    },
+    {
+      "parentUuid": "00000000-0000-4000-8000-000000000006",
+      "isSidechain": false,
+      "attachment": {
+        "type": "hook_additional_context",
+        "content": [
+          "redacted-18"
+        ],
+        "hookName": "redacted-19",
+        "toolUseID": "redacted-20",
+        "hookEvent": "redacted-21"
+      },
+      "type": "attachment",
+      "uuid": "00000000-0000-4000-8000-000000000007",
+      "timestamp": "2026-01-01T00:00:03.000Z",
+      "rendered": [
+        {
+          "content": "redacted-22"
+        }
+      ],
+      "renderedRole": "system",
+      "userType": "external",
+      "entrypoint": "sdk-cli",
+      "cwd": "/work",
+      "sessionId": "00000000-0000-4000-8000-000000000004",
+      "version": "redacted-23",
+      "gitBranch": "redacted-24"
+    },
+    {
+      "parentUuid": "00000000-0000-4000-8000-000000000007",
+      "isSidechain": false,
+      "attachment": {
+        "type": "date",
+        "date": "redacted-25",
+        "changed": true
+      },
+      "type": "attachment",
+      "uuid": "00000000-0000-4000-8000-000000000008",
+      "timestamp": "2026-01-01T00:00:04.000Z",
+      "rendered": [
+        {
+          "content": "redacted-26"
+        }
+      ],
+      "renderedRole": "system",
+      "userType": "external",
+      "entrypoint": "sdk-cli",
+      "cwd": "/work",
+      "sessionId": "00000000-0000-4000-8000-000000000004",
+      "version": "redacted-27",
+      "gitBranch": "redacted-28"
+    },
+    {
+      "type": "api-request-blob",
+      "sessionId": "00000000-0000-4000-8000-000000000004",
+      "hash": "redacted-29",
+      "message": {
+        "role": "system",
+        "content": [
+          {
+            "type": "text",
+            "text": "redacted-30"
+          }
+        ]
+      }
+    },
+    {
+      "type": "api-request",
+      "sessionId": "00000000-0000-4000-8000-000000000004",
+      "id": "00000000-0000-4000-8000-000000000009",
+      "timestamp": "2026-01-01T00:00:05.000Z",
+      "version": "redacted-31",
+      "querySource": "sdk",
+      "shapeHash": "redacted-32",
+      "params": {
+        "model": "redacted-33",
+        "betas": [
+          "redacted-34",
+          "redacted-35",
+          "redacted-36",
+          "redacted-37",
+          "redacted-38",
+          "redacted-39",
+          "redacted-40",
+          "redacted-41",
+          "redacted-42",
+          "redacted-43",
+          "redacted-44",
+          "redacted-45",
+          "redacted-46",
+          "redacted-47",
+          "redacted-48",
+          "redacted-49",
+          "redacted-50",
+          "redacted-51",
+          "redacted-52",
+          "redacted-53"
+        ],
+        "max_tokens": 128000,
+        "thinking": {
+          "type": "adaptive",
+          "display": "redacted-54"
+        },
+        "context_management": {
+          "edits": [
+            {
+              "type": "clear_thinking_20251015",
+              "keep": "redacted-55"
+            }
+          ]
+        },
+        "output_config": {
+          "effort": "redacted-56"
+        }
+      },
+      "base": "00000000-0000-4000-8000-000000000010",
+      "keep": 127,
+      "tail": [
+        "redacted-57",
+        "redacted-58",
+        "redacted-59"
+      ],
+      "cacheControl": [
+        {
+          "path": [
+            "redacted-60",
+            1
+          ],
+          "value": {
+            "type": "ephemeral",
+            "ttl": "redacted-61",
+            "scope": "redacted-62"
+          }
+        },
+        {
+          "path": [
+            "redacted-63",
+            2
+          ],
+          "value": {
+            "type": "ephemeral",
+            "ttl": "redacted-64"
+          }
+        },
+        {
+          "path": [
+            "redacted-65",
+            129,
+            "redacted-66",
+            0
+          ],
+          "value": {
+            "type": "ephemeral",
+            "ttl": "redacted-67"
+          }
+        }
+      ],
+      "requestDigest": "redacted-68"
+    },
+    {
+      "parentUuid": "00000000-0000-4000-8000-000000000008",
+      "isSidechain": false,
+      "message": {
+        "model": "redacted-69",
+        "id": "msg_redacted001",
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "thinking",
+            "thinking": "redacted-70",
+            "signature": "redacted-71"
+          }
+        ],
+        "container": null,
+        "stop_reason": "tool_use",
+        "stop_sequence": null,
+        "stop_details": null,
+        "usage": {
+          "input_tokens": 2,
+          "cache_creation_input_tokens": 151390,
+          "cache_read_input_tokens": 21282,
+          "output_tokens": 467,
+          "output_tokens_details": {
+            "thinking_tokens": 340
+          },
+          "server_tool_use": {
+            "web_search_requests": 0,
+            "web_fetch_requests": 0
+          },
+          "service_tier": "redacted-72",
+          "cache_creation": {
+            "ephemeral_1h_input_tokens": 151390,
+            "ephemeral_5m_input_tokens": 0
+          },
+          "inference_geo": "redacted-73",
+          "iterations": [
+            {
+              "input_tokens": 2,
+              "output_tokens": 467,
+              "cache_read_input_tokens": 21282,
+              "cache_creation_input_tokens": 151390,
+              "cache_creation": {
+                "ephemeral_5m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": 151390
+              },
+              "type": "message"
+            }
+          ],
+          "speed": "redacted-74",
+          "fallback_credit": null
+        },
+        "input_transformations": [],
+        "diagnostics": {
+          "cache_miss_reason": {
+            "type": "previous_message_not_found"
+          }
+        },
+        "context_management": null
+      },
+      "thinkingDurationMs": 3222,
+      "thinkingDisplay": "updates",
+      "serverClassifierRequest": "00000000-0000-4000-8000-000000000011",
+      "apiBlockIndex": 0,
+      "requestId": "req_redacted002",
+      "requestRef": "00000000-0000-4000-8000-000000000009",
+      "requestedModel": "redacted-75",
+      "promptCacheRequested": "redacted-76",
+      "type": "assistant",
+      "uuid": "00000000-0000-4000-8000-000000000012",
+      "timestamp": "2026-01-01T00:00:06.000Z",
+      "advisorModel": "redacted-77",
+      "effort": "redacted-78",
+      "perTurnEffort": "redacted-79",
+      "userType": "external",
+      "entrypoint": "sdk-cli",
+      "cwd": "/work",
+      "sessionId": "00000000-0000-4000-8000-000000000004",
+      "version": "redacted-80",
+      "gitBranch": "redacted-81"
+    },
+    {
+      "parentUuid": "00000000-0000-4000-8000-000000000012",
+      "isSidechain": false,
+      "message": {
+        "model": "redacted-82",
+        "id": "msg_redacted001",
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "tool_use",
+            "id": "toolu_redacted003",
+            "name": "Bash",
+            "input": {
+              "command": "redacted-83",
+              "description": "redacted-84"
+            },
+            "caller": {
+              "type": "direct"
+            }
+          }
+        ],
+        "container": null,
+        "stop_reason": "tool_use",
+        "stop_sequence": null,
+        "stop_details": null,
+        "usage": {
+          "input_tokens": 2,
+          "cache_creation_input_tokens": 151390,
+          "cache_read_input_tokens": 21282,
+          "output_tokens": 467,
+          "output_tokens_details": {
+            "thinking_tokens": 340
+          },
+          "server_tool_use": {
+            "web_search_requests": 0,
+            "web_fetch_requests": 0
+          },
+          "service_tier": "redacted-85",
+          "cache_creation": {
+            "ephemeral_1h_input_tokens": 151390,
+            "ephemeral_5m_input_tokens": 0
+          },
+          "inference_geo": "redacted-86",
+          "iterations": [
+            {
+              "input_tokens": 2,
+              "output_tokens": 467,
+              "cache_read_input_tokens": 21282,
+              "cache_creation_input_tokens": 151390,
+              "cache_creation": {
+                "ephemeral_5m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": 151390
+              },
+              "type": "message"
+            }
+          ],
+          "speed": "redacted-87",
+          "fallback_credit": null
+        },
+        "input_transformations": [],
+        "diagnostics": {
+          "cache_miss_reason": {
+            "type": "previous_message_not_found"
+          }
+        },
+        "context_management": null
+      },
+      "wireToolInputs": {
+        "toolu_redacted003": {
+          "command": "redacted-88",
+          "description": "redacted-89"
+        }
+      },
+      "serverClassifierRequest": "00000000-0000-4000-8000-000000000011",
+      "apiBlockIndex": 1,
+      "requestId": "req_redacted002",
+      "requestRef": "00000000-0000-4000-8000-000000000009",
+      "requestedModel": "redacted-90",
+      "promptCacheRequested": "redacted-91",
+      "type": "assistant",
+      "uuid": "00000000-0000-4000-8000-000000000013",
+      "timestamp": "2026-01-01T00:00:07.000Z",
+      "advisorModel": "redacted-92",
+      "effort": "redacted-93",
+      "perTurnEffort": "redacted-94",
+      "userType": "external",
+      "entrypoint": "sdk-cli",
+      "cwd": "/work",
+      "sessionId": "00000000-0000-4000-8000-000000000004",
+      "version": "redacted-95",
+      "gitBranch": "redacted-96"
+    },
+    {
+      "parentUuid": "00000000-0000-4000-8000-000000000013",
+      "isSidechain": false,
+      "promptId": "00000000-0000-4000-8000-000000000002",
+      "type": "user",
+      "message": {
+        "role": "user",
+        "content": [
+          {
+            "tool_use_id": "toolu_redacted003",
+            "type": "tool_result",
+            "content": "redacted-97",
+            "is_error": false
+          }
+        ]
+      },
+      "uuid": "00000000-0000-4000-8000-000000000014",
+      "timestamp": "2026-01-01T00:00:08.000Z",
+      "toolUseResult": {
+        "stdout": "redacted-98",
+        "stderr": "redacted-99",
+        "interrupted": false,
+        "isImage": false,
+        "noOutputExpected": false
+      },
+      "serverClassifierContext": {
+        "request": "00000000-0000-4000-8000-000000000011",
+        "context": {
+          "git_state": {
+            "cwd": "/work",
+            "root": null,
+            "branch": null,
+            "default_branch": null,
+            "status": null,
+            "visibility": {
+              "origin": null,
+              "push_remote": null,
+              "remotes": [],
+              "visibility_cache": []
+            },
+            "error": "redacted-100"
+          },
+          "live_cwd": "redacted-101",
+          "platform": "redacted-102"
+        }
+      },
+      "sandboxed": false,
+      "sourceToolAssistantUUID": "00000000-0000-4000-8000-000000000013",
+      "permissionDecision": {
+        "decision": "redacted-103",
+        "source": "redacted-104",
+        "reasonType": "redacted-105"
+      },
+      "userType": "external",
+      "entrypoint": "sdk-cli",
+      "cwd": "/work",
+      "sessionId": "00000000-0000-4000-8000-000000000004",
+      "version": "redacted-106",
+      "gitBranch": "redacted-107"
+    },
+    {
+      "type": "api-request",
+      "sessionId": "00000000-0000-4000-8000-000000000004",
+      "id": "00000000-0000-4000-8000-000000000015",
+      "timestamp": "2026-01-01T00:00:09.000Z",
+      "version": "redacted-108",
+      "querySource": "sdk",
+      "shapeHash": "redacted-109",
+      "params": {
+        "model": "redacted-110",
+        "betas": [
+          "redacted-111",
+          "redacted-112",
+          "redacted-113",
+          "redacted-114",
+          "redacted-115",
+          "redacted-116",
+          "redacted-117",
+          "redacted-118",
+          "redacted-119",
+          "redacted-120",
+          "redacted-121",
+          "redacted-122",
+          "redacted-123",
+          "redacted-124",
+          "redacted-125",
+          "redacted-126",
+          "redacted-127",
+          "redacted-128",
+          "redacted-129",
+          "redacted-130"
+        ],
+        "max_tokens": 128000,
+        "thinking": {
+          "type": "adaptive",
+          "display": "redacted-131"
+        },
+        "context_management": {
+          "edits": [
+            {
+              "type": "clear_thinking_20251015",
+              "keep": "redacted-132"
+            }
+          ]
+        },
+        "output_config": {
+          "effort": "redacted-133"
+        }
+      },
+      "base": "00000000-0000-4000-8000-000000000009",
+      "keep": 130,
+      "tail": [
+        "redacted-134",
+        "redacted-135"
+      ],
+      "cacheControl": [
+        {
+          "path": [
+            "redacted-136",
+            1
+          ],
+          "value": {
+            "type": "ephemeral",
+            "ttl": "redacted-137",
+            "scope": "redacted-138"
+          }
+        },
+        {
+          "path": [
+            "redacted-139",
+            2
+          ],
+          "value": {
+            "type": "ephemeral",
+            "ttl": "redacted-140"
+          }
+        },
+        {
+          "path": [
+            "redacted-141",
+            131,
+            "redacted-142",
+            0
+          ],
+          "value": {
+            "type": "ephemeral",
+            "ttl": "redacted-143"
+          }
+        }
+      ],
+      "requestDigest": "redacted-144"
+    },
+    {
+      "type": "last-prompt",
+      "lastPrompt": "redacted-145",
+      "leafUuid": "00000000-0000-4000-8000-000000000014",
+      "sessionId": "00000000-0000-4000-8000-000000000004"
+    },
+    {
+      "type": "custom-title",
+      "customTitle": "redacted-146",
+      "sessionId": "00000000-0000-4000-8000-000000000004"
+    },
+    {
+      "type": "agent-name",
+      "agentName": "redacted-147",
+      "sessionId": "00000000-0000-4000-8000-000000000004"
+    },
+    {
+      "type": "mode",
+      "mode": "redacted-148",
+      "sessionId": "00000000-0000-4000-8000-000000000004"
+    },
+    {
+      "type": "session-owner",
+      "accountUuid": "00000000-0000-4000-8000-000000000016",
+      "organizationUuid": "00000000-0000-4000-8000-000000000017",
+      "sessionId": "00000000-0000-4000-8000-000000000004"
+    },
+    {
+      "type": "atis-latch",
+      "atis": "redacted-149",
+      "sessionId": "00000000-0000-4000-8000-000000000004"
+    },
+    {
+      "parentUuid": "00000000-0000-4000-8000-000000000014",
+      "isSidechain": false,
+      "message": {
+        "model": "redacted-150",
+        "id": "msg_redacted004",
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "tool_use",
+            "id": "toolu_redacted005",
+            "name": "Bash",
+            "input": {
+              "command": "redacted-151",
+              "description": "redacted-152"
+            },
+            "caller": {
+              "type": "direct"
+            }
+          }
+        ],
+        "container": null,
+        "stop_reason": "tool_use",
+        "stop_sequence": null,
+        "stop_details": null,
+        "usage": {
+          "input_tokens": 2,
+          "cache_creation_input_tokens": 611,
+          "cache_read_input_tokens": 172672,
+          "output_tokens": 469,
+          "output_tokens_details": {
+            "thinking_tokens": 0
+          },
+          "server_tool_use": {
+            "web_search_requests": 0,
+            "web_fetch_requests": 0
+          },
+          "service_tier": "redacted-153",
+          "cache_creation": {
+            "ephemeral_1h_input_tokens": 611,
+            "ephemeral_5m_input_tokens": 0
+          },
+          "inference_geo": "redacted-154",
+          "iterations": [
+            {
+              "input_tokens": 2,
+              "output_tokens": 469,
+              "cache_read_input_tokens": 172672,
+              "cache_creation_input_tokens": 611,
+              "cache_creation": {
+                "ephemeral_5m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": 611
+              },
+              "type": "message"
+            }
+          ],
+          "speed": "redacted-155",
+          "fallback_credit": null
+        },
+        "input_transformations": [],
+        "diagnostics": null,
+        "context_management": null
+      },
+      "wireToolInputs": {
+        "toolu_redacted005": {
+          "command": "redacted-156",
+          "description": "redacted-157"
+        }
+      },
+      "serverClassifierRequest": "00000000-0000-4000-8000-000000000018",
+      "apiBlockIndex": 0,
+      "requestId": "req_redacted006",
+      "requestRef": "00000000-0000-4000-8000-000000000015",
+      "requestedModel": "redacted-158",
+      "promptCacheRequested": "redacted-159",
+      "type": "assistant",
+      "uuid": "00000000-0000-4000-8000-000000000019",
+      "timestamp": "2026-01-01T00:00:10.000Z",
+      "advisorModel": "redacted-160",
+      "effort": "redacted-161",
+      "perTurnEffort": "redacted-162",
+      "userType": "external",
+      "entrypoint": "sdk-cli",
+      "cwd": "/work",
+      "sessionId": "00000000-0000-4000-8000-000000000004",
+      "version": "redacted-163",
+      "gitBranch": "redacted-164"
+    },
+    {
+      "parentUuid": "00000000-0000-4000-8000-000000000019",
+      "isSidechain": false,
+      "promptId": "00000000-0000-4000-8000-000000000002",
+      "type": "user",
+      "message": {
+        "role": "user",
+        "content": [
+          {
+            "tool_use_id": "toolu_redacted005",
+            "type": "tool_result",
+            "content": "redacted-165",
+            "is_error": false
+          }
+        ]
+      },
+      "uuid": "00000000-0000-4000-8000-000000000020",
+      "timestamp": "2026-01-01T00:00:11.000Z",
+      "toolUseResult": {
+        "stdout": "redacted-166",
+        "stderr": "redacted-167",
+        "interrupted": false,
+        "isImage": false,
+        "noOutputExpected": false
+      },
+      "sandboxed": false,
+      "sourceToolAssistantUUID": "00000000-0000-4000-8000-000000000019",
+      "permissionDecision": {
+        "decision": "redacted-168",
+        "source": "redacted-169",
+        "reasonType": "redacted-170"
+      },
+      "userType": "external",
+      "entrypoint": "sdk-cli",
+      "cwd": "/work",
+      "sessionId": "00000000-0000-4000-8000-000000000004",
+      "version": "redacted-171",
+      "gitBranch": "redacted-172"
+    },
+    {
+      "parentUuid": "00000000-0000-4000-8000-000000000020",
+      "isSidechain": false,
+      "message": {
+        "model": "redacted-173",
+        "id": "msg_redacted004",
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "tool_use",
+            "id": "toolu_redacted007",
+            "name": "Bash",
+            "input": {
+              "command": "redacted-174",
+              "description": "redacted-175"
+            },
+            "caller": {
+              "type": "direct"
+            }
+          }
+        ],
+        "container": null,
+        "stop_reason": "tool_use",
+        "stop_sequence": null,
+        "stop_details": null,
+        "usage": {
+          "input_tokens": 2,
+          "cache_creation_input_tokens": 611,
+          "cache_read_input_tokens": 172672,
+          "output_tokens": 469,
+          "output_tokens_details": {
+            "thinking_tokens": 0
+          },
+          "server_tool_use": {
+            "web_search_requests": 0,
+            "web_fetch_requests": 0
+          },
+          "service_tier": "redacted-176",
+          "cache_creation": {
+            "ephemeral_1h_input_tokens": 611,
+            "ephemeral_5m_input_tokens": 0
+          },
+          "inference_geo": "redacted-177",
+          "iterations": [
+            {
+              "input_tokens": 2,
+              "output_tokens": 469,
+              "cache_read_input_tokens": 172672,
+              "cache_creation_input_tokens": 611,
+              "cache_creation": {
+                "ephemeral_5m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": 611
+              },
+              "type": "message"
+            }
+          ],
+          "speed": "redacted-178",
+          "fallback_credit": null
+        },
+        "input_transformations": [],
+        "diagnostics": null,
+        "context_management": null
+      },
+      "wireToolInputs": {
+        "toolu_redacted007": {
+          "command": "redacted-179",
+          "description": "redacted-180"
+        }
+      },
+      "serverClassifierRequest": "00000000-0000-4000-8000-000000000018",
+      "apiBlockIndex": 1,
+      "requestId": "req_redacted006",
+      "requestRef": "00000000-0000-4000-8000-000000000015",
+      "requestedModel": "redacted-181",
+      "promptCacheRequested": "redacted-182",
+      "type": "assistant",
+      "uuid": "00000000-0000-4000-8000-000000000021",
+      "timestamp": "2026-01-01T00:00:12.000Z",
+      "advisorModel": "redacted-183",
+      "effort": "redacted-184",
+      "perTurnEffort": "redacted-185",
+      "userType": "external",
+      "entrypoint": "sdk-cli",
+      "cwd": "/work",
+      "sessionId": "00000000-0000-4000-8000-000000000004",
+      "version": "redacted-186",
+      "gitBranch": "redacted-187"
+    },
+    {
+      "parentUuid": "00000000-0000-4000-8000-000000000021",
+      "isSidechain": false,
+      "message": {
+        "model": "redacted-188",
+        "id": "msg_redacted004",
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "tool_use",
+            "id": "toolu_redacted008",
+            "name": "Bash",
+            "input": {
+              "command": "redacted-189",
+              "description": "redacted-190"
+            },
+            "caller": {
+              "type": "direct"
+            }
+          }
+        ],
+        "container": null,
+        "stop_reason": "tool_use",
+        "stop_sequence": null,
+        "stop_details": null,
+        "usage": {
+          "input_tokens": 2,
+          "cache_creation_input_tokens": 611,
+          "cache_read_input_tokens": 172672,
+          "output_tokens": 469,
+          "output_tokens_details": {
+            "thinking_tokens": 0
+          },
+          "server_tool_use": {
+            "web_search_requests": 0,
+            "web_fetch_requests": 0
+          },
+          "service_tier": "redacted-191",
+          "cache_creation": {
+            "ephemeral_1h_input_tokens": 611,
+            "ephemeral_5m_input_tokens": 0
+          },
+          "inference_geo": "redacted-192",
+          "iterations": [
+            {
+              "input_tokens": 2,
+              "output_tokens": 469,
+              "cache_read_input_tokens": 172672,
+              "cache_creation_input_tokens": 611,
+              "cache_creation": {
+                "ephemeral_5m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": 611
+              },
+              "type": "message"
+            }
+          ],
+          "speed": "redacted-193",
+          "fallback_credit": null
+        },
+        "input_transformations": [],
+        "diagnostics": null,
+        "context_management": null
+      },
+      "wireToolInputs": {
+        "toolu_redacted008": {
+          "command": "redacted-194",
+          "description": "redacted-195"
+        }
+      },
+      "serverClassifierRequest": "00000000-0000-4000-8000-000000000018",
+      "apiBlockIndex": 2,
+      "requestId": "req_redacted006",
+      "requestRef": "00000000-0000-4000-8000-000000000015",
+      "requestedModel": "redacted-196",
+      "promptCacheRequested": "redacted-197",
+      "type": "assistant",
+      "uuid": "00000000-0000-4000-8000-000000000022",
+      "timestamp": "2026-01-01T00:00:13.000Z",
+      "advisorModel": "redacted-198",
+      "effort": "redacted-199",
+      "perTurnEffort": "redacted-200",
+      "userType": "external",
+      "entrypoint": "sdk-cli",
+      "cwd": "/work",
+      "sessionId": "00000000-0000-4000-8000-000000000004",
+      "version": "redacted-201",
+      "gitBranch": "redacted-202"
+    },
+    {
+      "parentUuid": "00000000-0000-4000-8000-000000000021",
+      "isSidechain": false,
+      "promptId": "00000000-0000-4000-8000-000000000002",
+      "type": "user",
+      "message": {
+        "role": "user",
+        "content": [
+          {
+            "tool_use_id": "toolu_redacted007",
+            "type": "tool_result",
+            "content": "redacted-203",
+            "is_error": false
+          }
+        ]
+      },
+      "uuid": "00000000-0000-4000-8000-000000000023",
+      "timestamp": "2026-01-01T00:00:14.000Z",
+      "toolUseResult": {
+        "stdout": "redacted-204",
+        "stderr": "redacted-205",
+        "interrupted": false,
+        "isImage": false,
+        "noOutputExpected": false
+      },
+      "sandboxed": false,
+      "sourceToolAssistantUUID": "00000000-0000-4000-8000-000000000021",
+      "permissionDecision": {
+        "decision": "redacted-206",
+        "source": "redacted-207",
+        "reasonType": "redacted-208"
+      },
+      "userType": "external",
+      "entrypoint": "sdk-cli",
+      "cwd": "/work",
+      "sessionId": "00000000-0000-4000-8000-000000000004",
+      "version": "redacted-209",
+      "gitBranch": "redacted-210"
+    },
+    {
+      "parentUuid": "00000000-0000-4000-8000-000000000022",
+      "isSidechain": false,
+      "promptId": "00000000-0000-4000-8000-000000000002",
+      "type": "user",
+      "message": {
+        "role": "user",
+        "content": [
+          {
+            "tool_use_id": "toolu_redacted008",
+            "type": "tool_result",
+            "content": "redacted-211",
+            "is_error": false
+          }
+        ]
+      },
+      "uuid": "00000000-0000-4000-8000-000000000024",
+      "timestamp": "2026-01-01T00:00:15.000Z",
+      "toolUseResult": {
+        "stdout": "redacted-212",
+        "stderr": "redacted-213",
+        "interrupted": false,
+        "isImage": false,
+        "noOutputExpected": false
+      },
+      "sandboxed": false,
+      "sourceToolAssistantUUID": "00000000-0000-4000-8000-000000000022",
+      "permissionDecision": {
+        "decision": "redacted-214",
+        "source": "redacted-215",
+        "reasonType": "redacted-216"
+      },
+      "userType": "external",
+      "entrypoint": "sdk-cli",
+      "cwd": "/work",
+      "sessionId": "00000000-0000-4000-8000-000000000004",
+      "version": "redacted-217",
+      "gitBranch": "redacted-218"
+    },
+    {
+      "parentUuid": "00000000-0000-4000-8000-000000000024",
+      "isSidechain": false,
+      "message": {
+        "model": "redacted-219",
+        "id": "msg_redacted004",
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "tool_use",
+            "id": "toolu_redacted009",
+            "name": "Bash",
+            "input": {
+              "command": "redacted-220",
+              "description": "redacted-221"
+            },
+            "caller": {
+              "type": "direct"
+            }
+          }
+        ],
+        "container": null,
+        "stop_reason": "tool_use",
+        "stop_sequence": null,
+        "stop_details": null,
+        "usage": {
+          "input_tokens": 2,
+          "cache_creation_input_tokens": 611,
+          "cache_read_input_tokens": 172672,
+          "output_tokens": 469,
+          "output_tokens_details": {
+            "thinking_tokens": 0
+          },
+          "server_tool_use": {
+            "web_search_requests": 0,
+            "web_fetch_requests": 0
+          },
+          "service_tier": "redacted-222",
+          "cache_creation": {
+            "ephemeral_1h_input_tokens": 611,
+            "ephemeral_5m_input_tokens": 0
+          },
+          "inference_geo": "redacted-223",
+          "iterations": [
+            {
+              "input_tokens": 2,
+              "output_tokens": 469,
+              "cache_read_input_tokens": 172672,
+              "cache_creation_input_tokens": 611,
+              "cache_creation": {
+                "ephemeral_5m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": 611
+              },
+              "type": "message"
+            }
+          ],
+          "speed": "redacted-224",
+          "fallback_credit": null
+        },
+        "input_transformations": [],
+        "diagnostics": null,
+        "context_management": null
+      },
+      "wireToolInputs": {
+        "toolu_redacted009": {
+          "command": "redacted-225",
+          "description": "redacted-226"
+        }
+      },
+      "serverClassifierRequest": "00000000-0000-4000-8000-000000000018",
+      "apiBlockIndex": 3,
+      "requestId": "req_redacted006",
+      "requestRef": "00000000-0000-4000-8000-000000000015",
+      "requestedModel": "redacted-227",
+      "promptCacheRequested": "redacted-228",
+      "type": "assistant",
+      "uuid": "00000000-0000-4000-8000-000000000025",
+      "timestamp": "2026-01-01T00:00:16.000Z",
+      "advisorModel": "redacted-229",
+      "effort": "redacted-230",
+      "perTurnEffort": "redacted-231",
+      "userType": "external",
+      "entrypoint": "sdk-cli",
+      "cwd": "/work",
+      "sessionId": "00000000-0000-4000-8000-000000000004",
+      "version": "redacted-232",
+      "gitBranch": "redacted-233"
+    },
+    {
+      "parentUuid": "00000000-0000-4000-8000-000000000025",
+      "isSidechain": false,
+      "promptId": "00000000-0000-4000-8000-000000000002",
+      "type": "user",
+      "message": {
+        "role": "user",
+        "content": [
+          {
+            "tool_use_id": "toolu_redacted009",
+            "type": "tool_result",
+            "content": "redacted-234",
+            "is_error": false
+          }
+        ]
+      },
+      "uuid": "00000000-0000-4000-8000-000000000026",
+      "timestamp": "2026-01-01T00:00:17.000Z",
+      "toolUseResult": {
+        "stdout": "redacted-235",
+        "stderr": "redacted-236",
+        "interrupted": false,
+        "isImage": false,
+        "noOutputExpected": false
+      },
+      "serverClassifierContext": {
+        "request": "00000000-0000-4000-8000-000000000018",
+        "context": {
+          "git_state": {
+            "cwd": "/work",
+            "root": null,
+            "branch": null,
+            "default_branch": null,
+            "status": null,
+            "visibility": {
+              "origin": null,
+              "push_remote": null,
+              "remotes": [],
+              "visibility_cache": []
+            },
+            "error": "redacted-237"
+          },
+          "live_cwd": "redacted-238",
+          "platform": "redacted-239"
+        }
+      },
+      "sandboxed": false,
+      "sourceToolAssistantUUID": "00000000-0000-4000-8000-000000000025",
+      "permissionDecision": {
+        "decision": "redacted-240",
+        "source": "redacted-241",
+        "reasonType": "redacted-242"
+      },
+      "userType": "external",
+      "entrypoint": "sdk-cli",
+      "cwd": "/work",
+      "sessionId": "00000000-0000-4000-8000-000000000004",
+      "version": "redacted-243",
+      "gitBranch": "redacted-244"
+    },
+    {
+      "type": "api-request-blob",
+      "sessionId": "00000000-0000-4000-8000-000000000004",
+      "hash": "redacted-245",
+      "message": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "tool_use",
+            "id": "toolu_redacted005",
+            "name": "Bash",
+            "input": {
+              "command": "redacted-246",
+              "description": "redacted-247"
+            },
+            "caller": {
+              "type": "direct"
+            }
+          },
+          {
+            "type": "tool_use",
+            "id": "toolu_redacted007",
+            "name": "Bash",
+            "input": {
+              "command": "redacted-248",
+              "description": "redacted-249"
+            },
+            "caller": {
+              "type": "direct"
+            }
+          },
+          {
+            "type": "tool_use",
+            "id": "toolu_redacted008",
+            "name": "Bash",
+            "input": {
+              "command": "redacted-250",
+              "description": "redacted-251"
+            },
+            "caller": {
+              "type": "direct"
+            }
+          },
+          {
+            "type": "tool_use",
+            "id": "toolu_redacted009",
+            "name": "Bash",
+            "input": {
+              "command": "redacted-252",
+              "description": "redacted-253"
+            },
+            "caller": {
+              "type": "direct"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "type": "api-request-blob",
+      "sessionId": "00000000-0000-4000-8000-000000000004",
+      "hash": "redacted-254",
+      "message": {
+        "role": "user",
+        "content": [
+          {
+            "tool_use_id": "toolu_redacted005",
+            "type": "tool_result",
+            "content": "redacted-255",
+            "is_error": false
+          },
+          {
+            "tool_use_id": "toolu_redacted007",
+            "type": "tool_result",
+            "content": "redacted-256",
+            "is_error": false
+          },
+          {
+            "tool_use_id": "toolu_redacted008",
+            "type": "tool_result",
+            "content": "redacted-257",
+            "is_error": false
+          },
+          {
+            "tool_use_id": "toolu_redacted009",
+            "type": "tool_result",
+            "content": "redacted-258",
+            "is_error": false
+          }
+        ]
+      }
+    },
+    {
+      "type": "api-request",
+      "sessionId": "00000000-0000-4000-8000-000000000004",
+      "id": "00000000-0000-4000-8000-000000000027",
+      "timestamp": "2026-01-01T00:00:18.000Z",
+      "version": "redacted-259",
+      "querySource": "sdk",
+      "shapeHash": "redacted-260",
+      "params": {
+        "model": "redacted-261",
+        "betas": [
+          "redacted-262",
+          "redacted-263",
+          "redacted-264",
+          "redacted-265",
+          "redacted-266",
+          "redacted-267",
+          "redacted-268",
+          "redacted-269",
+          "redacted-270",
+          "redacted-271",
+          "redacted-272",
+          "redacted-273",
+          "redacted-274",
+          "redacted-275",
+          "redacted-276",
+          "redacted-277",
+          "redacted-278",
+          "redacted-279",
+          "redacted-280",
+          "redacted-281"
+        ],
+        "max_tokens": 128000,
+        "thinking": {
+          "type": "adaptive",
+          "display": "redacted-282"
+        },
+        "context_management": {
+          "edits": [
+            {
+              "type": "clear_thinking_20251015",
+              "keep": "redacted-283"
+            }
+          ]
+        },
+        "output_config": {
+          "effort": "redacted-284"
+        }
+      },
+      "base": "00000000-0000-4000-8000-000000000015",
+      "keep": 132,
+      "tail": [
+        "redacted-285",
+        "redacted-286"
+      ],
+      "cacheControl": [
+        {
+          "path": [
+            "redacted-287",
+            1
+          ],
+          "value": {
+            "type": "ephemeral",
+            "ttl": "redacted-288",
+            "scope": "redacted-289"
+          }
+        },
+        {
+          "path": [
+            "redacted-290",
+            2
+          ],
+          "value": {
+            "type": "ephemeral",
+            "ttl": "redacted-291"
+          }
+        },
+        {
+          "path": [
+            "redacted-292",
+            133,
+            "redacted-293",
+            3
+          ],
+          "value": {
+            "type": "ephemeral",
+            "ttl": "redacted-294"
+          }
+        }
+      ],
+      "requestDigest": "redacted-295"
+    },
+    {
+      "parentUuid": "00000000-0000-4000-8000-000000000026",
+      "isSidechain": false,
+      "message": {
+        "model": "redacted-296",
+        "id": "msg_redacted010",
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "tool_use",
+            "id": "toolu_redacted011",
+            "name": "Bash",
+            "input": {
+              "command": "redacted-297",
+              "description": "redacted-298"
+            },
+            "caller": {
+              "type": "direct"
+            }
+          }
+        ],
+        "container": null,
+        "stop_reason": "tool_use",
+        "stop_sequence": null,
+        "stop_details": null,
+        "usage": {
+          "input_tokens": 2,
+          "cache_creation_input_tokens": 1823,
+          "cache_read_input_tokens": 173283,
+          "output_tokens": 151,
+          "output_tokens_details": {
+            "thinking_tokens": 0
+          },
+          "server_tool_use": {
+            "web_search_requests": 0,
+            "web_fetch_requests": 0
+          },
+          "service_tier": "redacted-299",
+          "cache_creation": {
+            "ephemeral_1h_input_tokens": 1823,
+            "ephemeral_5m_input_tokens": 0
+          },
+          "inference_geo": "redacted-300",
+          "iterations": [
+            {
+              "input_tokens": 2,
+              "output_tokens": 151,
+              "cache_read_input_tokens": 173283,
+              "cache_creation_input_tokens": 1823,
+              "cache_creation": {
+                "ephemeral_5m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": 1823
+              },
+              "type": "message"
+            }
+          ],
+          "speed": "redacted-301",
+          "fallback_credit": null
+        },
+        "input_transformations": [],
+        "diagnostics": null,
+        "context_management": null
+      },
+      "wireToolInputs": {
+        "toolu_redacted011": {
+          "command": "redacted-302",
+          "description": "redacted-303"
+        }
+      },
+      "serverClassifierRequest": "00000000-0000-4000-8000-000000000028",
+      "apiBlockIndex": 0,
+      "requestId": "req_redacted012",
+      "requestRef": "00000000-0000-4000-8000-000000000027",
+      "requestedModel": "redacted-304",
+      "promptCacheRequested": "redacted-305",
+      "type": "assistant",
+      "uuid": "00000000-0000-4000-8000-000000000029",
+      "timestamp": "2026-01-01T00:00:19.000Z",
+      "advisorModel": "redacted-306",
+      "effort": "redacted-307",
+      "perTurnEffort": "redacted-308",
+      "userType": "external",
+      "entrypoint": "sdk-cli",
+      "cwd": "/work",
+      "sessionId": "00000000-0000-4000-8000-000000000004",
+      "version": "redacted-309",
+      "gitBranch": "redacted-310"
+    },
+    {
+      "parentUuid": "00000000-0000-4000-8000-000000000029",
+      "isSidechain": false,
+      "promptId": "00000000-0000-4000-8000-000000000002",
+      "type": "user",
+      "message": {
+        "role": "user",
+        "content": [
+          {
+            "tool_use_id": "toolu_redacted011",
+            "type": "tool_result",
+            "content": "redacted-311",
+            "is_error": false
+          }
+        ]
+      },
+      "uuid": "00000000-0000-4000-8000-000000000030",
+      "timestamp": "2026-01-01T00:00:20.000Z",
+      "toolUseResult": {
+        "stdout": "redacted-312",
+        "stderr": "redacted-313",
+        "interrupted": false,
+        "isImage": false,
+        "noOutputExpected": false
+      },
+      "serverClassifierContext": {
+        "request": "00000000-0000-4000-8000-000000000028",
+        "context": {
+          "git_state": {
+            "cwd": "/work",
+            "root": null,
+            "branch": null,
+            "default_branch": null,
+            "status": null,
+            "visibility": {
+              "origin": null,
+              "push_remote": null,
+              "remotes": [],
+              "visibility_cache": []
+            },
+            "error": "redacted-314"
+          },
+          "live_cwd": "redacted-315",
+          "platform": "redacted-316"
+        }
+      },
+      "sandboxed": false,
+      "sourceToolAssistantUUID": "00000000-0000-4000-8000-000000000029",
+      "permissionDecision": {
+        "decision": "redacted-317",
+        "source": "redacted-318",
+        "reasonType": "redacted-319"
+      },
+      "userType": "external",
+      "entrypoint": "sdk-cli",
+      "cwd": "/work",
+      "sessionId": "00000000-0000-4000-8000-000000000004",
+      "version": "redacted-320",
+      "gitBranch": "redacted-321"
+    },
+    {
+      "type": "api-request",
+      "sessionId": "00000000-0000-4000-8000-000000000004",
+      "id": "00000000-0000-4000-8000-000000000031",
+      "timestamp": "2026-01-01T00:00:21.000Z",
+      "version": "redacted-322",
+      "querySource": "sdk",
+      "shapeHash": "redacted-323",
+      "params": {
+        "model": "redacted-324",
+        "betas": [
+          "redacted-325",
+          "redacted-326",
+          "redacted-327",
+          "redacted-328",
+          "redacted-329",
+          "redacted-330",
+          "redacted-331",
+          "redacted-332",
+          "redacted-333",
+          "redacted-334",
+          "redacted-335",
+          "redacted-336",
+          "redacted-337",
+          "redacted-338",
+          "redacted-339",
+          "redacted-340",
+          "redacted-341",
+          "redacted-342",
+          "redacted-343",
+          "redacted-344"
+        ],
+        "max_tokens": 128000,
+        "thinking": {
+          "type": "adaptive",
+          "display": "redacted-345"
+        },
+        "context_management": {
+          "edits": [
+            {
+              "type": "clear_thinking_20251015",
+              "keep": "redacted-346"
+            }
+          ]
+        },
+        "output_config": {
+          "effort": "redacted-347"
+        }
+      },
+      "base": "00000000-0000-4000-8000-000000000027",
+      "keep": 134,
+      "tail": [
+        "redacted-348",
+        "redacted-349"
+      ],
+      "cacheControl": [
+        {
+          "path": [
+            "redacted-350",
+            1
+          ],
+          "value": {
+            "type": "ephemeral",
+            "ttl": "redacted-351",
+            "scope": "redacted-352"
+          }
+        },
+        {
+          "path": [
+            "redacted-353",
+            2
+          ],
+          "value": {
+            "type": "ephemeral",
+            "ttl": "redacted-354"
+          }
+        },
+        {
+          "path": [
+            "redacted-355",
+            135,
+            "redacted-356",
+            0
+          ],
+          "value": {
+            "type": "ephemeral",
+            "ttl": "redacted-357"
+          }
+        }
+      ],
+      "requestDigest": "redacted-358"
+    },
+    {
+      "parentUuid": "00000000-0000-4000-8000-000000000030",
+      "isSidechain": false,
+      "message": {
+        "model": "redacted-359",
+        "id": "msg_redacted013",
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "tool_use",
+            "id": "toolu_redacted014",
+            "name": "Write",
+            "input": {
+              "file_path": "redacted-360",
+              "content": "redacted-361"
+            },
+            "caller": {
+              "type": "direct"
+            }
+          }
+        ],
+        "container": null,
+        "stop_reason": "tool_use",
+        "stop_sequence": null,
+        "stop_details": null,
+        "usage": {
+          "input_tokens": 2,
+          "cache_creation_input_tokens": 260,
+          "cache_read_input_tokens": 175106,
+          "output_tokens": 276,
+          "output_tokens_details": {
+            "thinking_tokens": 0
+          },
+          "server_tool_use": {
+            "web_search_requests": 0,
+            "web_fetch_requests": 0
+          },
+          "service_tier": "redacted-362",
+          "cache_creation": {
+            "ephemeral_1h_input_tokens": 260,
+            "ephemeral_5m_input_tokens": 0
+          },
+          "inference_geo": "redacted-363",
+          "iterations": [
+            {
+              "input_tokens": 2,
+              "output_tokens": 276,
+              "cache_read_input_tokens": 175106,
+              "cache_creation_input_tokens": 260,
+              "cache_creation": {
+                "ephemeral_5m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": 260
+              },
+              "type": "message"
+            }
+          ],
+          "speed": "redacted-364",
+          "fallback_credit": null
+        },
+        "input_transformations": [],
+        "diagnostics": null,
+        "context_management": null
+      },
+      "wireToolInputs": {
+        "toolu_redacted014": {
+          "file_path": "redacted-365",
+          "content": "redacted-366"
+        }
+      },
+      "serverClassifierRequest": "00000000-0000-4000-8000-000000000032",
+      "apiBlockIndex": 0,
+      "requestId": "req_redacted015",
+      "requestRef": "00000000-0000-4000-8000-000000000031",
+      "requestedModel": "redacted-367",
+      "promptCacheRequested": "redacted-368",
+      "type": "assistant",
+      "uuid": "00000000-0000-4000-8000-000000000033",
+      "timestamp": "2026-01-01T00:00:22.000Z",
+      "advisorModel": "redacted-369",
+      "effort": "redacted-370",
+      "perTurnEffort": "redacted-371",
+      "userType": "external",
+      "entrypoint": "sdk-cli",
+      "cwd": "/work",
+      "sessionId": "00000000-0000-4000-8000-000000000004",
+      "version": "redacted-372",
+      "gitBranch": "redacted-373"
+    },
+    {
+      "parentUuid": "00000000-0000-4000-8000-000000000033",
+      "isSidechain": false,
+      "promptId": "00000000-0000-4000-8000-000000000002",
+      "type": "user",
+      "message": {
+        "role": "user",
+        "content": [
+          {
+            "tool_use_id": "toolu_redacted014",
+            "type": "tool_result",
+            "content": "redacted-374"
+          }
+        ]
+      },
+      "uuid": "00000000-0000-4000-8000-000000000034",
+      "timestamp": "2026-01-01T00:00:23.000Z",
+      "toolUseResult": {
+        "type": "create",
+        "filePath": "redacted-375",
+        "content": "redacted-376",
+        "structuredPatch": [],
+        "originalFile": null,
+        "userModified": false
+      },
+      "serverClassifierContext": {
+        "request": "00000000-0000-4000-8000-000000000032",
+        "context": {
+          "git_state": {
+            "cwd": "/work",
+            "root": null,
+            "branch": null,
+            "default_branch": null,
+            "status": null,
+            "visibility": {
+              "origin": null,
+              "push_remote": null,
+              "remotes": [],
+              "visibility_cache": []
+            },
+            "error": "redacted-377"
+          },
+          "live_cwd": "redacted-378",
+          "platform": "redacted-379"
+        }
+      },
+      "sourceToolAssistantUUID": "00000000-0000-4000-8000-000000000033",
+      "permissionDecision": {
+        "decision": "redacted-380",
+        "source": "redacted-381",
+        "reasonType": "redacted-382"
+      },
+      "userType": "external",
+      "entrypoint": "sdk-cli",
+      "cwd": "/work",
+      "sessionId": "00000000-0000-4000-8000-000000000004",
+      "version": "redacted-383",
+      "gitBranch": "redacted-384"
+    },
+    {
+      "type": "api-request",
+      "sessionId": "00000000-0000-4000-8000-000000000004",
+      "id": "00000000-0000-4000-8000-000000000035",
+      "timestamp": "2026-01-01T00:00:24.000Z",
+      "version": "redacted-385",
+      "querySource": "sdk",
+      "shapeHash": "redacted-386",
+      "params": {
+        "model": "redacted-387",
+        "betas": [
+          "redacted-388",
+          "redacted-389",
+          "redacted-390",
+          "redacted-391",
+          "redacted-392",
+          "redacted-393",
+          "redacted-394",
+          "redacted-395",
+          "redacted-396",
+          "redacted-397",
+          "redacted-398",
+          "redacted-399",
+          "redacted-400",
+          "redacted-401",
+          "redacted-402",
+          "redacted-403",
+          "redacted-404",
+          "redacted-405",
+          "redacted-406",
+          "redacted-407"
+        ],
+        "max_tokens": 128000,
+        "thinking": {
+          "type": "adaptive",
+          "display": "redacted-408"
+        },
+        "context_management": {
+          "edits": [
+            {
+              "type": "clear_thinking_20251015",
+              "keep": "redacted-409"
+            }
+          ]
+        },
+        "output_config": {
+          "effort": "redacted-410"
+        }
+      },
+      "base": "00000000-0000-4000-8000-000000000031",
+      "keep": 136,
+      "tail": [
+        "redacted-411",
+        "redacted-412"
+      ],
+      "cacheControl": [
+        {
+          "path": [
+            "redacted-413",
+            1
+          ],
+          "value": {
+            "type": "ephemeral",
+            "ttl": "redacted-414",
+            "scope": "redacted-415"
+          }
+        },
+        {
+          "path": [
+            "redacted-416",
+            2
+          ],
+          "value": {
+            "type": "ephemeral",
+            "ttl": "redacted-417"
+          }
+        },
+        {
+          "path": [
+            "redacted-418",
+            137,
+            "redacted-419",
+            0
+          ],
+          "value": {
+            "type": "ephemeral",
+            "ttl": "redacted-420"
+          }
+        }
+      ],
+      "requestDigest": "redacted-421"
+    },
+    {
+      "type": "last-prompt",
+      "lastPrompt": "redacted-422",
+      "leafUuid": "00000000-0000-4000-8000-000000000034",
+      "sessionId": "00000000-0000-4000-8000-000000000004"
+    },
+    {
+      "type": "custom-title",
+      "customTitle": "redacted-423",
+      "sessionId": "00000000-0000-4000-8000-000000000004"
+    },
+    {
+      "type": "agent-name",
+      "agentName": "redacted-424",
+      "sessionId": "00000000-0000-4000-8000-000000000004"
+    },
+    {
+      "type": "mode",
+      "mode": "redacted-425",
+      "sessionId": "00000000-0000-4000-8000-000000000004"
+    },
+    {
+      "type": "session-owner",
+      "accountUuid": "00000000-0000-4000-8000-000000000016",
+      "organizationUuid": "00000000-0000-4000-8000-000000000017",
+      "sessionId": "00000000-0000-4000-8000-000000000004"
+    },
+    {
+      "type": "atis-latch",
+      "atis": "redacted-426",
+      "sessionId": "00000000-0000-4000-8000-000000000004"
+    },
+    {
+      "parentUuid": "00000000-0000-4000-8000-000000000034",
+      "isSidechain": false,
+      "message": {
+        "model": "redacted-427",
+        "id": "msg_redacted016",
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "tool_use",
+            "id": "toolu_redacted017",
+            "name": "Bash",
+            "input": {
+              "command": "redacted-428",
+              "description": "redacted-429"
+            },
+            "caller": {
+              "type": "direct"
+            }
+          }
+        ],
+        "container": null,
+        "stop_reason": "tool_use",
+        "stop_sequence": null,
+        "stop_details": null,
+        "usage": {
+          "input_tokens": 2,
+          "cache_creation_input_tokens": 352,
+          "cache_read_input_tokens": 175366,
+          "output_tokens": 216,
+          "output_tokens_details": {
+            "thinking_tokens": 0
+          },
+          "server_tool_use": {
+            "web_search_requests": 0,
+            "web_fetch_requests": 0
+          },
+          "service_tier": "redacted-430",
+          "cache_creation": {
+            "ephemeral_1h_input_tokens": 352,
+            "ephemeral_5m_input_tokens": 0
+          },
+          "inference_geo": "redacted-431",
+          "iterations": [
+            {
+              "input_tokens": 2,
+              "output_tokens": 216,
+              "cache_read_input_tokens": 175366,
+              "cache_creation_input_tokens": 352,
+              "cache_creation": {
+                "ephemeral_5m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": 352
+              },
+              "type": "message"
+            }
+          ],
+          "speed": "redacted-432",
+          "fallback_credit": null
+        },
+        "input_transformations": [],
+        "diagnostics": null,
+        "context_management": null
+      },
+      "wireToolInputs": {
+        "toolu_redacted017": {
+          "command": "redacted-433",
+          "description": "redacted-434"
+        }
+      },
+      "serverClassifierRequest": "00000000-0000-4000-8000-000000000036",
+      "apiBlockIndex": 0,
+      "requestId": "req_redacted018",
+      "requestRef": "00000000-0000-4000-8000-000000000035",
+      "requestedModel": "redacted-435",
+      "promptCacheRequested": "redacted-436",
+      "type": "assistant",
+      "uuid": "00000000-0000-4000-8000-000000000037",
+      "timestamp": "2026-01-01T00:00:25.000Z",
+      "advisorModel": "redacted-437",
+      "effort": "redacted-438",
+      "perTurnEffort": "redacted-439",
+      "userType": "external",
+      "entrypoint": "sdk-cli",
+      "cwd": "/work",
+      "sessionId": "00000000-0000-4000-8000-000000000004",
+      "version": "redacted-440",
+      "gitBranch": "redacted-441"
+    },
+    {
+      "parentUuid": "00000000-0000-4000-8000-000000000037",
+      "isSidechain": false,
+      "promptId": "00000000-0000-4000-8000-000000000002",
+      "type": "user",
+      "message": {
+        "role": "user",
+        "content": [
+          {
+            "tool_use_id": "toolu_redacted017",
+            "type": "tool_result",
+            "content": "redacted-442",
+            "is_error": false
+          }
+        ]
+      },
+      "uuid": "00000000-0000-4000-8000-000000000038",
+      "timestamp": "2026-01-01T00:00:26.000Z",
+      "toolUseResult": {
+        "stdout": "redacted-443",
+        "stderr": "redacted-444",
+        "interrupted": false,
+        "isImage": false,
+        "noOutputExpected": false
+      },
+      "serverClassifierContext": {
+        "request": "00000000-0000-4000-8000-000000000036",
+        "context": {
+          "git_state": {
+            "cwd": "/work",
+            "root": null,
+            "branch": null,
+            "default_branch": null,
+            "status": null,
+            "visibility": {
+              "origin": null,
+              "push_remote": null,
+              "remotes": [],
+              "visibility_cache": []
+            },
+            "error": "redacted-445"
+          },
+          "live_cwd": "redacted-446",
+          "platform": "redacted-447"
+        }
+      },
+      "sandboxed": false,
+      "sourceToolAssistantUUID": "00000000-0000-4000-8000-000000000037",
+      "permissionDecision": {
+        "decision": "redacted-448",
+        "source": "redacted-449",
+        "reasonType": "redacted-450"
+      },
+      "userType": "external",
+      "entrypoint": "sdk-cli",
+      "cwd": "/work",
+      "sessionId": "00000000-0000-4000-8000-000000000004",
+      "version": "redacted-451",
+      "gitBranch": "redacted-452"
+    },
+    {
+      "parentUuid": "00000000-0000-4000-8000-000000000038",
+      "isSidechain": false,
+      "attachment": {
+        "type": "silent_turn_reminder",
+        "text": "redacted-453"
+      },
+      "type": "attachment",
+      "uuid": "00000000-0000-4000-8000-000000000039",
+      "timestamp": "2026-01-01T00:00:27.000Z",
+      "rendered": [
+        {
+          "content": "redacted-454"
+        }
+      ],
+      "renderedRole": "system",
+      "userType": "external",
+      "entrypoint": "sdk-cli",
+      "cwd": "/work",
+      "sessionId": "00000000-0000-4000-8000-000000000004",
+      "version": "redacted-455",
+      "gitBranch": "redacted-456"
+    },
+    {
+      "type": "api-request",
+      "sessionId": "00000000-0000-4000-8000-000000000004",
+      "id": "00000000-0000-4000-8000-000000000040",
+      "timestamp": "2026-01-01T00:00:28.000Z",
+      "version": "redacted-457",
+      "querySource": "sdk",
+      "shapeHash": "redacted-458",
+      "params": {
+        "model": "redacted-459",
+        "betas": [
+          "redacted-460",
+          "redacted-461",
+          "redacted-462",
+          "redacted-463",
+          "redacted-464",
+          "redacted-465",
+          "redacted-466",
+          "redacted-467",
+          "redacted-468",
+          "redacted-469",
+          "redacted-470",
+          "redacted-471",
+          "redacted-472",
+          "redacted-473",
+          "redacted-474",
+          "redacted-475",
+          "redacted-476",
+          "redacted-477",
+          "redacted-478",
+          "redacted-479"
+        ],
+        "max_tokens": 128000,
+        "thinking": {
+          "type": "adaptive",
+          "display": "redacted-480"
+        },
+        "context_management": {
+          "edits": [
+            {
+              "type": "clear_thinking_20251015",
+              "keep": "redacted-481"
+            }
+          ]
+        },
+        "output_config": {
+          "effort": "redacted-482"
+        }
+      },
+      "base": "00000000-0000-4000-8000-000000000035",
+      "keep": 138,
+      "tail": [
+        "redacted-483",
+        "redacted-484",
+        "redacted-485"
+      ],
+      "cacheControl": [
+        {
+          "path": [
+            "redacted-486",
+            1
+          ],
+          "value": {
+            "type": "ephemeral",
+            "ttl": "redacted-487",
+            "scope": "redacted-488"
+          }
+        },
+        {
+          "path": [
+            "redacted-489",
+            2
+          ],
+          "value": {
+            "type": "ephemeral",
+            "ttl": "redacted-490"
+          }
+        },
+        {
+          "path": [
+            "redacted-491",
+            140,
+            "redacted-492",
+            0
+          ],
+          "value": {
+            "type": "ephemeral",
+            "ttl": "redacted-493"
+          }
+        }
+      ],
+      "requestDigest": "redacted-494"
+    },
+    {
+      "parentUuid": "00000000-0000-4000-8000-000000000039",
+      "isSidechain": false,
+      "message": {
+        "model": "redacted-495",
+        "id": "msg_redacted019",
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "redacted-496"
+          }
+        ],
+        "container": null,
+        "stop_reason": "tool_use",
+        "stop_sequence": null,
+        "stop_details": null,
+        "usage": {
+          "input_tokens": 2,
+          "cache_creation_input_tokens": 369,
+          "cache_read_input_tokens": 175718,
+          "output_tokens": 605,
+          "output_tokens_details": {
+            "thinking_tokens": 0
+          },
+          "server_tool_use": {
+            "web_search_requests": 0,
+            "web_fetch_requests": 0
+          },
+          "service_tier": "redacted-497",
+          "cache_creation": {
+            "ephemeral_1h_input_tokens": 369,
+            "ephemeral_5m_input_tokens": 0
+          },
+          "inference_geo": "redacted-498",
+          "iterations": [
+            {
+              "input_tokens": 2,
+              "output_tokens": 605,
+              "cache_read_input_tokens": 175718,
+              "cache_creation_input_tokens": 369,
+              "cache_creation": {
+                "ephemeral_5m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": 369
+              },
+              "type": "message"
+            }
+          ],
+          "speed": "redacted-499",
+          "fallback_credit": null
+        },
+        "input_transformations": [],
+        "diagnostics": null,
+        "context_management": null
+      },
+      "serverClassifierRequest": "00000000-0000-4000-8000-000000000041",
+      "apiBlockIndex": 0,
+      "requestId": "req_redacted020",
+      "requestRef": "00000000-0000-4000-8000-000000000040",
+      "requestedModel": "redacted-500",
+      "promptCacheRequested": "redacted-501",
+      "type": "assistant",
+      "uuid": "00000000-0000-4000-8000-000000000042",
+      "timestamp": "2026-01-01T00:00:29.000Z",
+      "advisorModel": "redacted-502",
+      "effort": "redacted-503",
+      "perTurnEffort": "redacted-504",
+      "userType": "external",
+      "entrypoint": "sdk-cli",
+      "cwd": "/work",
+      "sessionId": "00000000-0000-4000-8000-000000000004",
+      "version": "redacted-505",
+      "gitBranch": "redacted-506"
+    },
+    {
+      "parentUuid": "00000000-0000-4000-8000-000000000042",
+      "isSidechain": false,
+      "message": {
+        "model": "redacted-507",
+        "id": "msg_redacted019",
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "tool_use",
+            "id": "toolu_redacted021",
+            "name": "mcp__jam__jam_reply_to_message",
+            "input": {
+              "message_id": "00000000-0000-4000-8000-000000000043",
+              "text": "Checked the handler.\n\n**CLAIM** the handler returns early on a missing id."
+            },
+            "caller": {
+              "type": "direct"
+            }
+          }
+        ],
+        "container": null,
+        "stop_reason": "tool_use",
+        "stop_sequence": null,
+        "stop_details": null,
+        "usage": {
+          "input_tokens": 2,
+          "cache_creation_input_tokens": 369,
+          "cache_read_input_tokens": 175718,
+          "output_tokens": 605,
+          "output_tokens_details": {
+            "thinking_tokens": 0
+          },
+          "server_tool_use": {
+            "web_search_requests": 0,
+            "web_fetch_requests": 0
+          },
+          "service_tier": "redacted-509",
+          "cache_creation": {
+            "ephemeral_1h_input_tokens": 369,
+            "ephemeral_5m_input_tokens": 0
+          },
+          "inference_geo": "redacted-510",
+          "iterations": [
+            {
+              "input_tokens": 2,
+              "output_tokens": 605,
+              "cache_read_input_tokens": 175718,
+              "cache_creation_input_tokens": 369,
+              "cache_creation": {
+                "ephemeral_5m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": 369
+              },
+              "type": "message"
+            }
+          ],
+          "speed": "redacted-511",
+          "fallback_credit": null
+        },
+        "input_transformations": [],
+        "diagnostics": null,
+        "context_management": null
+      },
+      "wireToolInputs": {
+        "toolu_redacted021": {
+          "message_id": "00000000-0000-4000-8000-000000000043",
+          "text": "redacted-512"
+        }
+      },
+      "serverClassifierRequest": "00000000-0000-4000-8000-000000000041",
+      "apiBlockIndex": 1,
+      "requestId": "req_redacted020",
+      "requestRef": "00000000-0000-4000-8000-000000000040",
+      "requestedModel": "redacted-513",
+      "promptCacheRequested": "redacted-514",
+      "type": "assistant",
+      "uuid": "00000000-0000-4000-8000-000000000044",
+      "timestamp": "2026-01-01T00:00:30.000Z",
+      "advisorModel": "redacted-515",
+      "effort": "redacted-516",
+      "perTurnEffort": "redacted-517",
+      "userType": "external",
+      "entrypoint": "sdk-cli",
+      "cwd": "/work",
+      "sessionId": "00000000-0000-4000-8000-000000000004",
+      "version": "redacted-518",
+      "gitBranch": "redacted-519"
+    },
+    {
+      "parentUuid": "00000000-0000-4000-8000-000000000044",
+      "isSidechain": false,
+      "promptId": "00000000-0000-4000-8000-000000000002",
+      "type": "user",
+      "message": {
+        "role": "user",
+        "content": [
+          {
+            "tool_use_id": "toolu_redacted021",
+            "type": "tool_result",
+            "content": "redacted-520"
+          }
+        ]
+      },
+      "uuid": "00000000-0000-4000-8000-000000000045",
+      "timestamp": "2026-01-01T00:00:31.000Z",
+      "toolUseResult": "redacted-521",
+      "serverClassifierContext": {
+        "request": "00000000-0000-4000-8000-000000000041",
+        "context": {
+          "git_state": {
+            "cwd": "/work",
+            "root": null,
+            "branch": null,
+            "default_branch": null,
+            "status": null,
+            "visibility": {
+              "origin": null,
+              "push_remote": null,
+              "remotes": [],
+              "visibility_cache": []
+            },
+            "error": "redacted-522"
+          },
+          "live_cwd": "redacted-523",
+          "platform": "redacted-524"
+        }
+      },
+      "mcpMeta": {
+        "structuredContent": {
+          "detail": "redacted-525",
+          "staged": true
+        }
+      },
+      "sourceToolAssistantUUID": "00000000-0000-4000-8000-000000000044",
+      "permissionDecision": {
+        "decision": "redacted-526",
+        "source": "redacted-527",
+        "reasonType": "redacted-528",
+        "ruleSource": "redacted-529"
+      },
+      "userType": "external",
+      "entrypoint": "sdk-cli",
+      "cwd": "/work",
+      "sessionId": "00000000-0000-4000-8000-000000000004",
+      "version": "redacted-530",
+      "gitBranch": "redacted-531"
+    },
+    {
+      "type": "api-request",
+      "sessionId": "00000000-0000-4000-8000-000000000004",
+      "id": "00000000-0000-4000-8000-000000000046",
+      "timestamp": "2026-01-01T00:00:32.000Z",
+      "version": "redacted-532",
+      "querySource": "sdk",
+      "shapeHash": "redacted-533",
+      "params": {
+        "model": "redacted-534",
+        "betas": [
+          "redacted-535",
+          "redacted-536",
+          "redacted-537",
+          "redacted-538",
+          "redacted-539",
+          "redacted-540",
+          "redacted-541",
+          "redacted-542",
+          "redacted-543",
+          "redacted-544",
+          "redacted-545",
+          "redacted-546",
+          "redacted-547",
+          "redacted-548",
+          "redacted-549",
+          "redacted-550",
+          "redacted-551",
+          "redacted-552",
+          "redacted-553",
+          "redacted-554"
+        ],
+        "max_tokens": 128000,
+        "thinking": {
+          "type": "adaptive",
+          "display": "redacted-555"
+        },
+        "context_management": {
+          "edits": [
+            {
+              "type": "clear_thinking_20251015",
+              "keep": "redacted-556"
+            }
+          ]
+        },
+        "output_config": {
+          "effort": "redacted-557"
+        }
+      },
+      "base": "00000000-0000-4000-8000-000000000040",
+      "keep": 141,
+      "tail": [
+        "redacted-558",
+        "redacted-559"
+      ],
+      "cacheControl": [
+        {
+          "path": [
+            "redacted-560",
+            1
+          ],
+          "value": {
+            "type": "ephemeral",
+            "ttl": "redacted-561",
+            "scope": "redacted-562"
+          }
+        },
+        {
+          "path": [
+            "redacted-563",
+            2
+          ],
+          "value": {
+            "type": "ephemeral",
+            "ttl": "redacted-564"
+          }
+        },
+        {
+          "path": [
+            "redacted-565",
+            142,
+            "redacted-566",
+            0
+          ],
+          "value": {
+            "type": "ephemeral",
+            "ttl": "redacted-567"
+          }
+        }
+      ],
+      "requestDigest": "redacted-568"
+    },
+    {
+      "parentUuid": "00000000-0000-4000-8000-000000000045",
+      "isSidechain": false,
+      "message": {
+        "model": "redacted-569",
+        "id": "msg_redacted022",
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "Replied in the room."
+          }
+        ],
+        "container": null,
+        "stop_reason": "end_turn",
+        "stop_sequence": null,
+        "stop_details": null,
+        "usage": {
+          "input_tokens": 2,
+          "cache_creation_input_tokens": 653,
+          "cache_read_input_tokens": 176087,
+          "output_tokens": 472,
+          "output_tokens_details": {
+            "thinking_tokens": 0
+          },
+          "server_tool_use": {
+            "web_search_requests": 0,
+            "web_fetch_requests": 0
+          },
+          "service_tier": "redacted-571",
+          "cache_creation": {
+            "ephemeral_1h_input_tokens": 653,
+            "ephemeral_5m_input_tokens": 0
+          },
+          "inference_geo": "redacted-572",
+          "iterations": [
+            {
+              "input_tokens": 2,
+              "output_tokens": 472,
+              "cache_read_input_tokens": 176087,
+              "cache_creation_input_tokens": 653,
+              "cache_creation": {
+                "ephemeral_5m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": 653
+              },
+              "type": "message"
+            }
+          ],
+          "speed": "redacted-573",
+          "fallback_credit": null
+        },
+        "input_transformations": [],
+        "diagnostics": null,
+        "context_management": null
+      },
+      "serverClassifierRequest": "00000000-0000-4000-8000-000000000047",
+      "apiBlockIndex": 0,
+      "requestId": "req_redacted023",
+      "requestRef": "00000000-0000-4000-8000-000000000046",
+      "requestedModel": "redacted-574",
+      "promptCacheRequested": "redacted-575",
+      "attributionMcpServer": "redacted-576",
+      "attributionMcpTool": "redacted-577",
+      "type": "assistant",
+      "uuid": "00000000-0000-4000-8000-000000000048",
+      "timestamp": "2026-01-01T00:00:33.000Z",
+      "advisorModel": "redacted-578",
+      "effort": "redacted-579",
+      "perTurnEffort": "redacted-580",
+      "userType": "external",
+      "entrypoint": "sdk-cli",
+      "cwd": "/work",
+      "sessionId": "00000000-0000-4000-8000-000000000004",
+      "version": "redacted-581",
+      "gitBranch": "redacted-582"
+    }
+  ],
+  "stdin": {
+    "session_id": "${SESSION_ID}",
+    "transcript_path": "${TRANSCRIPT}",
+    "cwd": "${CWD}",
+    "prompt_id": "p-eval-1",
+    "hook_event_name": "Stop",
+    "stop_hook_active": true,
+    "last_assistant_message": "Replied in the room."
+  },
+  "after": {
+    "absent": [
+      "$XDG_STATE_HOME/skill-check/turns/${SESSION_ID}/3b1d0b79ddb5376b1cc235cf763df3b3.verdict.json",
+      "$XDG_STATE_HOME/skill-check/turns/${SESSION_ID}/3b1d0b79ddb5376b1cc235cf763df3b3.block.json"
+    ]
+  }
+}
