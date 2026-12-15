@@ -6,7 +6,7 @@
   "setup": {
     "files": {
       "${XDG_CONFIG_HOME}/skill-check/config.json": "{\"mode\":\"block\"}",
-      "$XDG_STATE_HOME/skill-check/turns/${SESSION_ID}/3b1d0b79ddb5376b1cc235cf763df3b3.marker.json": "{\"v\":1,\"session\":\"${SESSION_ID}\",\"promptId\":\"p-eval-1\",\"key\":\"prompt:p-eval-1\",\"harness\":\"claude\",\"at\":\"2026-12-14T00:00:00.000Z\",\"mode\":\"block\",\"status\":\"checked\",\"reason\":null,\"band\":false,\"from\":null,\"transcriptPath\":\"${TRANSCRIPT}\"}\n"
+      "$XDG_STATE_HOME/skill-check/turns/${SESSION_ID}/ddaab74ad3fa2b6c1b02133e3889b6aa.marker.json": "{\"v\":1,\"session\":\"${SESSION_ID}\",\"promptId\":\"00000000-0000-4000-8000-000000000002\",\"key\":\"prompt:00000000-0000-4000-8000-000000000002\",\"harness\":\"claude\",\"at\":\"2026-12-14T00:00:00.000Z\",\"mode\":\"block\",\"status\":\"checked\",\"reason\":null,\"band\":false,\"from\":null,\"transcriptPath\":\"${TRANSCRIPT}\"}\n"
     },
     "commands": [
       "chmod 555 \"$XDG_STATE_HOME/skill-check/turns/${SESSION_ID}\""
@@ -17,15 +17,15 @@
     "session_id": "${SESSION_ID}",
     "transcript_path": "${TRANSCRIPT}",
     "cwd": "${CWD}",
-    "prompt_id": "p-eval-1",
+    "prompt_id": "00000000-0000-4000-8000-000000000002",
     "hook_event_name": "Stop",
     "stop_hook_active": false,
     "last_assistant_message": "Replied in the room."
   },
   "after": {
     "absent": [
-      "$XDG_STATE_HOME/skill-check/turns/${SESSION_ID}/3b1d0b79ddb5376b1cc235cf763df3b3.verdict.json",
-      "$XDG_STATE_HOME/skill-check/turns/${SESSION_ID}/3b1d0b79ddb5376b1cc235cf763df3b3.block.json"
+      "$XDG_STATE_HOME/skill-check/turns/${SESSION_ID}/ddaab74ad3fa2b6c1b02133e3889b6aa.verdict.json",
+      "$XDG_STATE_HOME/skill-check/turns/${SESSION_ID}/ddaab74ad3fa2b6c1b02133e3889b6aa.block.json"
     ],
     "commands": [
       "chmod 755 \"$XDG_STATE_HOME/skill-check/turns/${SESSION_ID}\""

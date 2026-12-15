@@ -7,8 +7,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { readSession, toolCallsOf, turnStartIndex } from "../lib/transcript.mjs";
-import { skillNameOf, verdictOf, walkClaude } from "../lib/walk.mjs";
-import { DERIVED, asst, captured, derive, result, use, writeTranscript } from "./derive.mjs";
+import { codexWalk, skillNameOf, verdictOf, walkClaude } from "../lib/walk.mjs";
+import { CAPTURED_PROMPT, DERIVED, SECOND_PROMPT, SKILL_MD, asst, captured, derive, result, use, writeTranscript } from "./derive.mjs";
 import { FIXTURES } from "./helpers.mjs";
 
 const walkOf = (entries) => walkClaude({ entries, whole: true });
@@ -164,6 +164,57 @@ for (const [label, entries] of [
     assertSelfCheck(e, w);
   });
 }
+
+// Prompt correlation (cross-lab review): with promptId the walk starts at that prompt's opener and
+// stops at the next opener for another prompt, never at the last opener in the transcript.
+test("two openers, promptId of the earlier: only the earlier turn is walked (fail, work 8)", () => {
+  const e = DERIVED["two-openers"]();
+  const w = walkClaude({ entries: e, whole: true }, { promptId: CAPTURED_PROMPT });
+  assert.deepEqual([w.work, w.invoked, w.declared, w.openerUuid], [8, [], null, e[0].uuid]);
+  assert.equal(verdictOf(w, 1), "fail");
+  const second = e.findIndex((x) => x.promptId === SECOND_PROMPT);
+  assert.equal(w.counts.work + w.counts.invoked + w.counts.ignored, toolCallsOf(e.slice(1, second)).length);
+});
+
+test("two openers, promptId of the later: only the later turn is walked (pass-skill, work 1)", () => {
+  const e = DERIVED["two-openers"]();
+  const w = walkClaude({ entries: e, whole: true }, { promptId: SECOND_PROMPT });
+  const second = e.findIndex((x) => x.promptId === SECOND_PROMPT);
+  assert.deepEqual([w.work, w.invoked, w.openerUuid], [1, [{ name: "research", via: "skill-tool" }], e[second].uuid]);
+  assert.equal(verdictOf(w, 1), "pass-skill");
+});
+
+test("two openers, no promptId (the legacy call): the last opener is the turn, unchanged", () => {
+  const w = walkOf(DERIVED["two-openers"]());
+  assert.deepEqual([w.work, w.invoked.length], [1, 1]);
+});
+
+test("an opener repeating the same promptId does not end the turn", () => {
+  const e = captured();
+  e.splice(20, 0, { type: "user", uuid: "same-prompt-opener", promptId: CAPTURED_PROMPT, message: { role: "user", content: "[BAND MESSAGE PUSHED INTO ACTIVE TURN]\nx" } });
+  assert.equal(walkClaude({ entries: e, whole: true }, { promptId: CAPTURED_PROMPT }).work, 8);
+});
+
+test("no opener carries the promptId (or it is not a string): unchecked opener-unmatched; no opener at all: no-turn", () => {
+  const e = DERIVED["two-openers"]();
+  assert.deepEqual(walkClaude({ entries: e, whole: true }, { promptId: "someone-else" }), { unchecked: "opener-unmatched" });
+  assert.deepEqual(walkClaude({ entries: e, whole: true }, { promptId: null }), { unchecked: "opener-unmatched" });
+  assert.deepEqual(walkClaude({ entries: [{ type: "assistant", message: { content: [] } }], whole: true }, { promptId: CAPTURED_PROMPT }), { unchecked: "no-turn" });
+  assert.deepEqual(walkClaude(null, { promptId: CAPTURED_PROMPT }), { unchecked: "no-turn" });
+});
+
+test("Codex: the walk is selected by turn_id, so a later turn in the same log is not judged against an earlier one", () => {
+  const prompts = [{ turn_id: "t1", ts: "2026-12-14T00:00:00Z" }, { turn_id: "t2", ts: "2026-12-14T00:05:00Z" }];
+  const calls = [
+    { turn_id: "t1", tool_use_id: "c1", tool_name: "Bash", tool_input: { command: "ls" }, response_text: "x" },
+    { turn_id: "t2", tool_use_id: "c2", tool_name: "Bash", tool_input: { command: "cat /x/research/SKILL.md" }, response_text: SKILL_MD },
+    { turn_id: "t2", tool_use_id: "c3", tool_name: "Bash", tool_input: { command: "ls" }, response_text: "x" },
+  ];
+  const w1 = codexWalk({ calls, prompts, turnId: "t1", lastMessage: "done", minToolCalls: 1 });
+  assert.deepEqual([w1.work, w1.invoked, verdictOf(w1, 1)], [1, [], "fail"]);
+  const w2 = codexWalk({ calls, prompts, turnId: "t2", lastMessage: "done", minToolCalls: 1 });
+  assert.deepEqual([w2.work, w2.invoked.length, verdictOf(w2, 1)], [1, 1, "pass-skill"]);
+});
 
 test("SC-R1 control: the same Skill call with a successful result is invoked, verdict pass-skill", () => {
   const e = derive([{ at: 1, entries: [asst([use("sk-1", "Skill", { skill: "research" })]), result("sk-1", "Launching skill: research")] }]);

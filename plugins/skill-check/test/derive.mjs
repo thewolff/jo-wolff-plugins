@@ -15,6 +15,9 @@ import { join } from "node:path";
 import { FIXTURES } from "./helpers.mjs";
 
 export const BAND_REPLY = "mcp__jam__jam_reply_to_message";
+/** The captured Band turn's opener `promptId` (the Stop payload's prompt_id for that turn). */
+export const CAPTURED_PROMPT = "00000000-0000-4000-8000-000000000002";
+export const SECOND_PROMPT = "00000000-0000-4000-8000-0000000000ff";
 export const captured = () => readFileSync(join(FIXTURES, "cc-band-reply.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
 
 let n = 0;
@@ -92,6 +95,17 @@ export const DERIVED = {
     const [opener] = captured();
     return [opener, asst([use("d-read-2", "Read", { file_path: "/x/research/SKILL.md" })]), result("d-read-2", "<tool_use_error>File does not exist.</tool_use_error>", true)];
   },
+  /**
+   * Two turns in one transcript: the captured Band turn (opener promptId CAPTURED_PROMPT, 8 work
+   * calls, no declaration), then a second opener for SECOND_PROMPT whose turn loads a skill and
+   * runs one Bash. Stop for the earlier prompt must judge only the first turn.
+   */
+  "two-openers": () => [
+    ...captured(),
+    { type: "user", uuid: uuid(), promptId: SECOND_PROMPT, message: { role: "user", content: "now fix the bug you found" } },
+    asst([use("d-skill-4", "Skill", { skill: "research" })]), result("d-skill-4", "Launching skill: research"),
+    asst([use("d-bash-5", "Bash", { command: "ls" })]), result("d-bash-5", "x"),
+  ],
   /** A Skill call and text `Skills: research, tdd`, both after the first Bash. */
   "skill-and-statement": () => derive([
     { at: 10, entries: [asst([use("d-skill-3", "Skill", { skill: "research" })]), result("d-skill-3", "Launching skill: research"), asst([text("Skills: research, tdd")])] },

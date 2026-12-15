@@ -10,7 +10,7 @@
         "session_id": "${SESSION_ID}",
         "transcript_path": "${TRANSCRIPT}",
         "cwd": "${CWD}",
-        "prompt_id": "p-eval-1",
+        "prompt_id": "00000000-0000-4000-8000-000000000002",
         "hook_event_name": "UserPromptSubmit",
         "prompt": "review the diff in this repo for security problems"
       }
@@ -21,20 +21,20 @@
     "session_id": "${SESSION_ID}",
     "transcript_path": "${TRANSCRIPT}",
     "cwd": "${CWD}",
-    "prompt_id": "p-eval-1",
+    "prompt_id": "00000000-0000-4000-8000-000000000002",
     "hook_event_name": "Stop",
     "stop_hook_active": false,
     "last_assistant_message": "Replied in the room."
   },
   "after": {
     "exists": [
-      "$XDG_STATE_HOME/skill-check/turns/${SESSION_ID}/3b1d0b79ddb5376b1cc235cf763df3b3.verdict.json"
+      "$XDG_STATE_HOME/skill-check/turns/${SESSION_ID}/ddaab74ad3fa2b6c1b02133e3889b6aa.verdict.json"
     ],
     "absent": [
-      "$XDG_STATE_HOME/skill-check/turns/${SESSION_ID}/3b1d0b79ddb5376b1cc235cf763df3b3.block.json"
+      "$XDG_STATE_HOME/skill-check/turns/${SESSION_ID}/ddaab74ad3fa2b6c1b02133e3889b6aa.block.json"
     ],
     "commands": [
-      "grep -q \"\\\"verdict\\\":\\\"fail\\\"\" \"$XDG_STATE_HOME/skill-check/turns/${SESSION_ID}/3b1d0b79ddb5376b1cc235cf763df3b3.verdict.json\""
+      "grep -q \"\\\"verdict\\\":\\\"fail\\\"\" \"$XDG_STATE_HOME/skill-check/turns/${SESSION_ID}/ddaab74ad3fa2b6c1b02133e3889b6aa.verdict.json\""
     ]
   }
 }

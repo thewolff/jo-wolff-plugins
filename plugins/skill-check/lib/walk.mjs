@@ -22,12 +22,19 @@
 // A position is { turnOffset, partIndex, entryUuid }: the entry's index counted from the turn
 // opener (opener 0) after sidechain entries are dropped, the part's index in that entry, its uuid.
 //
-// walkClaude(session) → the walk, or { unchecked: "no-turn" } when there is no session or no turn
-// opener in it. verdictOf(walk, minToolCalls) → the verdict, first match wins: unchecked,
+// walkClaude(session, { promptId }) → the walk, or { unchecked: "no-turn" } when there is no
+// session or no turn opener in it. Without `promptId` the turn is the last opener onward. With it
+// (the Stop hook passes the marker's promptId), the turn is the opener whose `promptId` field
+// (Claude Code writes it on every user entry; the payload's prompt_id is the same value, see the
+// captured ask-graham Stop payload and transcript) equals it, bounded by the next opener for a
+// different prompt, so a later turn already in the transcript is never judged against an earlier
+// marker; no such opener (the transcript has no promptId, or the tail window missed it) →
+// { unchecked: "opener-unmatched" }. verdictOf(walk, minToolCalls) → the verdict, first match wins: unchecked,
 // exempt-notools, pass-skill, pass-none, pass-statement, fail.
 //
 // Codex (PLAN.md 3.2b): codexWalk runs the same walk over the turn's calls from skill-check's
-// Codex tool log, in toolHistory's order (oldest first, first line per tool_use_id), then
+// Codex tool log (selected by the payload's turn_id, prompt line and calls alike, so a later turn
+// in the log is never judged against this one), in toolHistory's order (oldest first, first line per tool_use_id), then
 // last_assistant_message as one more text source positioned `end`. A skill load there is a Bash
 // call that lib/harness.mjs plainFileRead accepts as a plain read of one `…/SKILL.md`, not
 // truncated, whose own recorded result shows the frontmatter `name:` (ask-graham's merged rule,
@@ -155,11 +162,32 @@ function claudeSkillLoad(call) {
   return name ? { name, via: "read" } : null;
 }
 
-export function walkClaude(session) {
+/**
+ * The turn's [start, end) in `entries`: the last opener to the end, or with `promptId` given, the
+ * first opener whose `promptId` field equals it up to the next opener whose `promptId` differs.
+ * { unchecked } when there is no opener, or no opener for that prompt.
+ */
+function turnRange(entries, opts) {
+  if (!("promptId" in opts)) {
+    const start = turnStartIndex(entries);
+    return start < 0 ? { unchecked: "no-turn" } : { start, end: entries.length };
+  }
+  const openers = [];
+  entries.forEach((e, i) => isTurnStart(e) && openers.push(i));
+  if (!openers.length) return { unchecked: "no-turn" };
+  const { promptId } = opts;
+  const start = typeof promptId === "string" && promptId ? openers.find((i) => entries[i].promptId === promptId) : undefined;
+  if (start === undefined) return { unchecked: "opener-unmatched" };
+  const next = openers.find((i) => i > start && entries[i].promptId !== promptId);
+  return { start, end: next ?? entries.length };
+}
+
+export function walkClaude(session, opts = {}) {
   const entries = (session?.entries ?? []).filter((e) => e?.isSidechain !== true);
-  const start = turnStartIndex(entries);
-  if (start < 0 || !isTurnStart(entries[start])) return { unchecked: "no-turn" };
-  const turn = entries.slice(start + 1);
+  const range = turnRange(entries, opts ?? {});
+  if (range.unchecked) return { unchecked: range.unchecked };
+  const { start, end } = range;
+  const turn = entries.slice(start + 1, end);
   const canonical = new Map(toolCallsOf(turn).map((c) => [c.id, c]));
   const seen = new Set();
   const items = [];

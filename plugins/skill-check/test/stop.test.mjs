@@ -14,9 +14,14 @@ import { DERIVED, writeTranscript } from "./derive.mjs";
 import { FIXTURES, box, errorsLog, ofKind, records, runHook, setConfig, turnsDir } from "./helpers.mjs";
 
 const WORK = "review the diff in this repo for security problems";
-const prompt = (env, promptId = "p1", text = WORK, session = "s1") => runHook("user-prompt-submit", { session_id: session, transcript_path: "/t", prompt_id: promptId, hook_event_name: "UserPromptSubmit", prompt: text }, env);
-const stopPayload = (transcript, promptId = "p1", extra = {}) => ({ session_id: "s1", transcript_path: transcript, cwd: "/w", prompt_id: promptId, permission_mode: "default", hook_event_name: "Stop", stop_hook_active: false, last_assistant_message: "Replied in the room.", ...extra });
-const stop = (env, transcript, promptId = "p1", extra = {}) => runHook("stop", stopPayload(transcript, promptId, extra), env);
+// The payload's prompt_id is the opener's `promptId` in the transcript (as in the captured
+// ask-graham Stop payload and its transcript): the captured Band turn's, which every DERIVED
+// transcript copies, and the captured ask-graham turn's.
+const P = "00000000-0000-4000-8000-000000000002";
+const P_GRAHAM = "82c2a839-af3f-40f5-a669-8ceaed3943f1";
+const prompt = (env, promptId = P, text = WORK, session = "s1") => runHook("user-prompt-submit", { session_id: session, transcript_path: "/t", prompt_id: promptId, hook_event_name: "UserPromptSubmit", prompt: text }, env);
+const stopPayload = (transcript, promptId = P, extra = {}) => ({ session_id: "s1", transcript_path: transcript, cwd: "/w", prompt_id: promptId, permission_mode: "default", hook_event_name: "Stop", stop_hook_active: false, last_assistant_message: "Replied in the room.", ...extra });
+const stop = (env, transcript, promptId = P, extra = {}) => runHook("stop", stopPayload(transcript, promptId, extra), env);
 const BAND = join(FIXTURES, "cc-band-reply.jsonl");
 const verdicts = (env) => ofKind(records(env, "s1"), "verdict");
 const blocks = (env) => ofKind(records(env, "s1"), "block");
@@ -25,15 +30,15 @@ test("all six verdicts from fixtures", () => {
   const cases = [
     ["fail", BAND, {}],
     ["exempt-notools", BAND, { minToolCalls: 9 }],
-    ["pass-skill", join(FIXTURES, "claude-code", "new-idea.transcript.jsonl"), {}],
+    ["pass-skill", join(FIXTURES, "claude-code", "new-idea.transcript.jsonl"), {}, P_GRAHAM],
     ["pass-none", writeTranscript(DERIVED["text-statement-first"]()), {}],
     ["pass-statement", writeTranscript(DERIVED["band-statement-first"]()), {}],
     ["unchecked", "/nonexistent/t.jsonl", {}],
   ];
-  for (const [want, transcript, config] of cases) {
+  for (const [want, transcript, config, promptId = P] of cases) {
     const { env } = box({ config });
-    prompt(env);
-    const r = stop(env, transcript);
+    prompt(env, promptId);
+    const r = stop(env, transcript, promptId);
     assert.deepEqual([r.status, r.stdout], [0, ""], want);
     const [v] = verdicts(env);
     assert.equal(v.verdict, want);
@@ -52,7 +57,7 @@ test("the verdict record holds every field section 5 reads (band-statement-first
   assert.deepEqual(
     { session: v.session, promptId: v.promptId, harness: v.harness, mode: v.mode, minToolCalls: v.minToolCalls, verdict: v.verdict, work: v.work, invoked: v.invoked, firstSkill: v.firstSkill, declared: v.declared, statementOrder: v.statementOrder, skillOrder: v.skillOrder, order: v.order, firstWork: v.firstWork, openerUuid: v.openerUuid, band: v.band, from: v.from },
     {
-      session: "s1", promptId: "p1", harness: "claude", mode: "observe", minToolCalls: 1, verdict: "pass-statement", work: 8, invoked: [], firstSkill: null,
+      session: "s1", promptId: P, harness: "claude", mode: "observe", minToolCalls: 1, verdict: "pass-statement", work: 8, invoked: [], firstSkill: null,
       declared: { none: false, names: ["research"], text: "Skills: research", source: "band-reply", pos: { turnOffset: 7, partIndex: 0, entryUuid: reply.uuid } },
       statementOrder: "before", skillOrder: "-", order: "before",
       firstWork: { turnOffset: 10, partIndex: 0, entryUuid: entries[10].uuid }, openerUuid: entries[0].uuid, band: false, from: null,
@@ -71,7 +76,7 @@ test("no marker, or a skip marker → null and no verdict file", () => {
 test("stop_hook_active → null and no verdict", () => {
   const { env } = box({ config: { mode: "block" } });
   prompt(env);
-  const r = stop(env, BAND, "p1", { stop_hook_active: true });
+  const r = stop(env, BAND, P, { stop_hook_active: true });
   assert.deepEqual([r.stdout, verdicts(env), blocks(env)], ["", [], []]);
 });
 
@@ -99,7 +104,7 @@ test("two Stops, block mode, fail → one verdict, one block record, one block o
   assert.equal(verdicts(env).length, 1);
   const bl = blocks(env);
   assert.equal(bl.length, 1);
-  assert.deepEqual([bl[0].session, bl[0].promptId, bl[0].work], ["s1", "p1", 8]);
+  assert.deepEqual([bl[0].session, bl[0].promptId, bl[0].work], ["s1", P, 8]);
 });
 
 test("block mode never blocks a pass, an exempt or an unchecked turn", () => {
@@ -167,6 +172,26 @@ test("a block file that already exists (state copied) → no block", async () =>
   prompt(env);
   const io = { createRecord: (e, s, k, kind, body) => (kind === "block" ? "exists" : createRecord(e, s, k, kind, body)) };
   assert.equal(await handle(stopPayload(BAND), { env, io }), null);
+});
+
+test("two openers in the transcript, Stop for the earlier prompt: the earlier turn is judged (fail, 8 work, blocked once)", () => {
+  const { env } = box({ config: { mode: "block" } });
+  prompt(env, P);
+  const entries = DERIVED["two-openers"]();
+  const r = stop(env, writeTranscript(entries), P);
+  assert.equal(r.json.decision, "block");
+  assert.equal(r.json.reason, blockReason(8));
+  const [v] = verdicts(env);
+  assert.deepEqual([v.promptId, v.verdict, v.work, v.invoked, v.openerUuid], [P, "fail", 8, [], entries[0].uuid]);
+});
+
+test("a marker whose prompt has no opener in the transcript → unchecked opener-unmatched, never blocked", () => {
+  const { env } = box({ config: { mode: "block" } });
+  prompt(env, "p-elsewhere");
+  assert.equal(stop(env, BAND, "p-elsewhere").stdout, "");
+  const [v] = verdicts(env);
+  assert.deepEqual([v.verdict, v.uncheckedReason, v.work], ["unchecked", "opener-unmatched", null]);
+  assert.deepEqual(blocks(env), []);
 });
 
 test("no prompt_id → nothing written, null", () => {

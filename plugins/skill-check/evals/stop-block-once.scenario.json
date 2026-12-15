@@ -1,5 +1,5 @@
 {
-  "$comment": "Block mode: a fail turn is blocked once, after its block-event record was written. Transcript: the captured Band turn (test/fixtures/cc-band-reply.jsonl, 8 work calls, no Skill call, no Skills line).",
+  "$comment": "Block mode: a fail turn is blocked once, after its block-event record was written. Transcript: the captured Band turn (test/fixtures/cc-band-reply.jsonl, 8 work calls, no Skill call, no Skills line). Its prompt_id is the captured opener's promptId: the Stop hook walks only the turn whose opener carries the marker's promptId.",
   "event": "Stop",
   "expect": "deny",
   "reason": "skill-check: this turn ran 8 tool calls without loading a skill",
@@ -15,7 +15,7 @@
         "session_id": "${SESSION_ID}",
         "transcript_path": "${TRANSCRIPT}",
         "cwd": "${CWD}",
-        "prompt_id": "p-eval-1",
+        "prompt_id": "00000000-0000-4000-8000-000000000002",
         "hook_event_name": "UserPromptSubmit",
         "prompt": "review the diff in this repo for security problems"
       }
@@ -26,15 +26,15 @@
     "session_id": "${SESSION_ID}",
     "transcript_path": "${TRANSCRIPT}",
     "cwd": "${CWD}",
-    "prompt_id": "p-eval-1",
+    "prompt_id": "00000000-0000-4000-8000-000000000002",
     "hook_event_name": "Stop",
     "stop_hook_active": false,
     "last_assistant_message": "Replied in the room."
   },
   "after": {
     "exists": [
-      "$XDG_STATE_HOME/skill-check/turns/${SESSION_ID}/3b1d0b79ddb5376b1cc235cf763df3b3.verdict.json",
-      "$XDG_STATE_HOME/skill-check/turns/${SESSION_ID}/3b1d0b79ddb5376b1cc235cf763df3b3.block.json"
+      "$XDG_STATE_HOME/skill-check/turns/${SESSION_ID}/ddaab74ad3fa2b6c1b02133e3889b6aa.verdict.json",
+      "$XDG_STATE_HOME/skill-check/turns/${SESSION_ID}/ddaab74ad3fa2b6c1b02133e3889b6aa.block.json"
     ]
   }
 }

@@ -18,7 +18,8 @@
 // How it fails: verdict record not written → no block, errors.log line, systemMessage
 // `skill-check Stop failed open: could not record the verdict`. Block record not written → no
 // block, errors.log line, systemMessage `skill-check Stop failed open: could not record the block`.
-// Transcript unreadable or no turn opener → verdict unchecked (no-turn), never blocked. Stdin not
+// Transcript unreadable or no turn opener → verdict unchecked (no-turn); no opener whose promptId
+// is the marker's (lib/walk.mjs walkClaude) → unchecked (opener-unmatched); never blocked. Stdin not
 // JSON, a throw, or no answer in 4 s → the runner logs it and allows. The block record is written
 // before the block is printed, so a deadline between the two leaves a recorded block that was not
 // emitted (scripts/measure.mjs reports recorded blocks as an upper bound).
@@ -45,9 +46,12 @@ import { blockReason, failedOpen } from "../lib/text.mjs";
 const EVENT = "Stop";
 const WALK_FIELDS = ["work", "firstWork", "invoked", "firstSkill", "declared", "statementOrder", "skillOrder", "order", "openerUuid"];
 
-/** The turn's walk on Claude Code: the transcript tail, or { unchecked: "no-turn" }. */
-function claudeWalk(input) {
-  return walkClaude(readSession(input.transcript_path));
+/**
+ * The turn's walk on Claude Code: the transcript tail from the opener of the marker's prompt, or
+ * { unchecked: "no-turn" | "opener-unmatched" }.
+ */
+function claudeWalk(input, marker) {
+  return walkClaude(readSession(input.transcript_path), { promptId: marker.promptId });
 }
 
 /** The turn's walk on Codex: skill-check's own tool log plus last_assistant_message (lib/walk.mjs codexWalk). */
@@ -85,7 +89,7 @@ export function handle(input, { env = process.env, io = {}, codexDetectorsConfir
   if (!marker || marker.malformed || marker.status !== "checked") return null;
   if (input.stop_hook_active === true) return null;
 
-  const walk = harness === "codex" ? codexTurnWalk(input, env, cfg.minToolCalls) : claudeWalk(input);
+  const walk = harness === "codex" ? codexTurnWalk(input, env, cfg.minToolCalls) : claudeWalk(input, marker);
   const verdict = verdictOf(walk, cfg.minToolCalls);
   const record = {
     session: typeof session === "string" ? session : null,
