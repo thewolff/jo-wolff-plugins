@@ -8,13 +8,18 @@
 // (lib/transcript.mjs toolCallsOf: first tool_use per id, first tool_result).
 //
 //   text part             the first accepted `Skills:` line sets `declared` (source assistant-text)
-//   Band reply            posted (result present and not an error, the rule of bandReplies) with
-//                         an accepted `Skills:` line in input.text sets `declared` (band-reply);
-//                         never work
-//   Skill, input.skill    with a result that is present and not an error: an invocation
-//                         { name, via: "skill-tool" }; pending or failed: ignored; never work
-//   Read of a SKILL.md    whose result is not an error and shows a frontmatter `name:` line: an
+//   Band reply            posted (a completed result, see below) with an accepted `Skills:` line
+//                         in input.text sets `declared` (band-reply); never work
+//   Skill, input.skill    with a completed result: an invocation { name, via: "skill-tool" };
+//                         pending, failed or interrupted: ignored; never work
+//   Read of a SKILL.md    whose result is completed and shows a frontmatter `name:` line: an
 //                         invocation { name, via: "read" }; otherwise work
+//
+// A completed result (completedResult) is present, not an error and not interrupted
+// (lib/transcript.mjs resultOf records `interrupted` apart from `isError`: an interrupt, a
+// rejection or a cancelled sibling). Empty content is not rejected there: a Read with no
+// frontmatter in its text is already not a load, and a Skill or Band reply result's text is not
+// read.
 //   other ignore-list     (DEFAULT_IGNORE_TOOLS) ignored
 //   anything else         work
 //
@@ -63,6 +68,9 @@ export const BAND_REPLY_TOOL = "mcp__jam__jam_reply_to_message";
 export const VERDICTS = Object.freeze(["unchecked", "exempt-notools", "pass-skill", "pass-none", "pass-statement", "fail"]);
 
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+
+/** A tool result that is present, not an error and not interrupted. */
+export const completedResult = (r) => isObject(r) && r.isError !== true && r.interrupted !== true;
 const contentOf = (entry) => entry?.message?.content ?? entry?.content;
 
 /**
@@ -98,7 +106,7 @@ function orderOf(pos, firstWork) {
 
 /**
  * The shared walk over a sequence of items: { kind: "text", text, pos } | { kind: "call", call, pos }
- * with call = { id, name, input, result: { text, isError } | null, truncated? }. `skillLoad(call)`
+ * with call = { id, name, input, result: { text, isError, interrupted? } | null, truncated? }. `skillLoad(call)`
  * returns an invocation for a file-read skill load, or null. Items arrive with the id rule
  * already applied.
  */
@@ -117,15 +125,15 @@ export function walkItems(items, { skillLoad = () => null, ignore = DEFAULT_IGNO
     }
     const { call, pos } = item;
     if (call.name === BAND_REPLY_TOOL) {
-      const posted = item.posted ?? (call.result !== null && call.result !== undefined && !call.result.isError);
+      const posted = item.posted ?? completedResult(call.result);
       if (posted && typeof call.input?.text === "string") declare(call.input.text, "band-reply", pos);
       w.counts.ignored++;
       continue;
     }
     if (call.name === "Skill") {
       // Only a completed, successful Skill call loads a skill (SC-R1): a pending call (no
-      // result) or an error result is counted ignored, neither invoked nor work.
-      if (typeof call.input?.skill === "string" && call.input.skill !== "" && call.result && !call.result.isError) {
+      // result), an error result or an interrupted one is counted ignored, neither invoked nor work.
+      if (typeof call.input?.skill === "string" && call.input.skill !== "" && completedResult(call.result)) {
         w.invoked.push({ name: call.input.skill, via: "skill-tool" });
         w.firstSkill ??= pos;
         w.counts.invoked++;
@@ -154,10 +162,10 @@ export function walkItems(items, { skillLoad = () => null, ignore = DEFAULT_IGNO
   return w;
 }
 
-/** Claude: a Read of a `…/SKILL.md` whose result is not an error and shows the frontmatter name. */
+/** Claude: a Read of a `…/SKILL.md` whose result is completed and shows the frontmatter name. */
 function claudeSkillLoad(call) {
   if (call.name !== "Read" || typeof call.input?.file_path !== "string" || !call.input.file_path.endsWith("/SKILL.md")) return null;
-  if (!call.result || call.result.isError) return null;
+  if (!completedResult(call.result)) return null;
   const name = skillNameOf(call.result.text);
   return name ? { name, via: "read" } : null;
 }

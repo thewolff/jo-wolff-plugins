@@ -7,8 +7,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { readSession, toolCallsOf, turnStartIndex } from "../lib/transcript.mjs";
-import { codexWalk, skillNameOf, verdictOf, walkClaude } from "../lib/walk.mjs";
-import { CAPTURED_PROMPT, DERIVED, SECOND_PROMPT, SKILL_MD, asst, captured, derive, result, use, writeTranscript } from "./derive.mjs";
+import { codexWalk, completedResult, skillNameOf, verdictOf, walkClaude, walkItems } from "../lib/walk.mjs";
+import { CAPTURED_PROMPT, DERIVED, SECOND_PROMPT, SKILL_MD, asst, captured, derive, reply, result, use, writeTranscript } from "./derive.mjs";
 import { FIXTURES } from "./helpers.mjs";
 
 const walkOf = (entries) => walkClaude({ entries, whole: true });
@@ -222,4 +222,53 @@ test("SC-R1 control: the same Skill call with a successful result is invoked, ve
   assert.deepEqual(w.invoked, [{ name: "research", via: "skill-tool" }]);
   assert.equal(verdictOf(w, 1), "pass-skill");
   assertSelfCheck(e, w);
+});
+
+// Round 3 (cross-lab review): an interrupted result is not a completed one. transcript.mjs records
+// `interrupted` apart from `isError` (toolUseResult.interrupted, or the harness's interrupt marker),
+// so a result can carry the SKILL.md frontmatter with isError false and still be interrupted.
+const interrupted = (id, text) => ({ ...result(id, text), toolUseResult: { interrupted: true } });
+
+test("completedResult: present, not an error, not interrupted", () => {
+  assert.equal(completedResult({ text: SKILL_MD, isError: false, interrupted: false }), true);
+  assert.equal(completedResult({ text: "", isError: false }), true);
+  assert.equal(completedResult(null), false);
+  assert.equal(completedResult(undefined), false);
+  assert.equal(completedResult({ text: SKILL_MD, isError: true, interrupted: false }), false);
+  assert.equal(completedResult({ text: SKILL_MD, isError: false, interrupted: true }), false);
+});
+
+test("walkItems: a Skill call whose result is isError false, interrupted true, is not an invocation", () => {
+  const items = [{ kind: "call", call: { id: "s1", name: "Skill", input: { skill: "research" }, result: { text: "Launching skill: research", isError: false, interrupted: true } }, pos: { turnOffset: 1, partIndex: 0 } }];
+  const w = walkItems(items);
+  assert.deepEqual([w.invoked, w.firstSkill, w.counts], [[], null, { work: 0, invoked: 0, ignored: 1 }]);
+});
+
+test("interrupted SKILL.md Read (frontmatter text, isError false, interrupted true): work, not invoked; verdict fail", () => {
+  const [opener] = captured();
+  const e = [opener, asst([use("i-read-1", "Read", { file_path: "/x/research/SKILL.md" })]), interrupted("i-read-1", SKILL_MD), asst([use("i-bash-1", "Bash", { command: "ls" })]), result("i-bash-1", "x")];
+  const calls = toolCallsOf(e.slice(1));
+  assert.deepEqual([calls[0].result.isError, calls[0].result.interrupted, calls[0].result.text], [false, true, SKILL_MD]);
+  const w = walkOf(e);
+  assert.deepEqual([w.invoked, w.firstSkill, w.work], [[], null, 2]);
+  assert.equal(verdictOf(w, 1), "fail");
+  assertSelfCheck(e, w);
+});
+
+test("interrupted Skill call (isError false, interrupted true) then work: not invoked, ignored, verdict fail", () => {
+  const e = derive([{ at: 1, entries: [asst([use("i-sk-1", "Skill", { skill: "research" })]), interrupted("i-sk-1", "Launching skill: research")] }]);
+  const w = walkOf(e);
+  assert.deepEqual([w.invoked, w.firstSkill, w.declared, w.work], [[], null, null, 8]);
+  assert.equal(verdictOf(w, 1), "fail");
+  assertSelfCheck(e, w);
+});
+
+test("interrupted Band reply (isError false, interrupted true): its Skills: line does not declare", () => {
+  const e = derive([{ at: 1, entries: [asst([reply("i-reply-1", "Skills: research")]), interrupted("i-reply-1", "Reply posted")] }]);
+  const w = walkOf(e);
+  assert.deepEqual([w.declared, w.work], [null, 8]);
+  assert.equal(verdictOf(w, 1), "fail");
+  assertSelfCheck(e, w);
+  const control = walkOf(derive([{ at: 1, entries: [asst([reply("i-reply-1", "Skills: research")]), result("i-reply-1", "Reply posted")] }]));
+  assert.deepEqual([control.declared?.source, verdictOf(control, 1)], ["band-reply", "pass-statement"]);
 });
