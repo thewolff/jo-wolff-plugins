@@ -87,14 +87,20 @@ is not one), or a command and what it gave: a fence holding the command and what
 fenced command plus a result phrase such as `exit 0`), or a command with `→ output` after it on
 the same line or opening the next, where the command is a bare `$ cmd` at the line start or inline
 code that opens with `$ ` or has a space in it (`` `npm test` → exit 0, 12 passing ``). After the
-command, these also count: an output word later on its line (printed, returned, shows, has, ends
+command, these also count: an output word later in its sentence (printed, returned, shows, ends
 with, finished with, answered, …) with the output quoted in code or in double quotes after it,
-words allowed between ("printed the same hash, `682f...`"); "printed nothing", "no output",
-"exited N" or "exit code N" on its line; a next line opening `Output:` or `Result:` that carries
-quoted output or whose value opens with a number ("Output: 46", not "Output: failed after 3
-tries"); or a `-` or `*` bulleted list on the next line, after an output word
-and a closing colon on the command's line or after a bare `Output:` or `Result:` line. A command
-described in words, "printed 0 lines", and a list of paths only are not receipts. A symbol in code is not a command:
+words allowed between ("printed the same hash, `682f...`"), or "has" with the quoted output right
+after it; "printed nothing" or "exited N" in its sentence, or "no output" or "exit code N" right
+after an observation word ("gave no output", "failed with exit code 2"); a next line whose
+`Output:` or `Result:` value opens with quoted output or a number, signed or not ("Output: 46",
+"Result: -1", not "Output: failed after 3 tries"); or a `-` or `*` bulleted list on the next line,
+after an output word and a closing colon on the command's line or after a bare `Output:` or
+`Result:` line. The command's line is read with code spans and quoted strings masked and is cut
+at its first sentence end, so an output word inside quoted text, inside the command itself or in
+a later sentence does not count; nor does one after a modal or an expectation ("should have
+printed nothing") or in a sentence with "according to". A bare `$ cmd` line is the command to its
+end: its arguments are never read as a result. A command described in words, "printed 0 lines",
+and a list of paths only are not receipts. A symbol in code is not a command:
 "`` `resolveJudgeCommand` returns null ``" and "`` `handle()` -> null ``" warn. A `**CITE**` needs
 an `http(s)://` URL, or the words test/tested/ran/run with a command in code. A statement with
 neither is named by line in one `systemMessage`, shown to you:
@@ -328,10 +334,12 @@ Known limits:
 ## Changes in 0.5.1
 
 The mechanical stage accepts seven more `**CLAIM**` receipt shapes: an output word with words
-before the quoted output; a next line opening `Output:` or `Result:`; output in double quotes;
-"printed nothing", "no output", "exited N" or "exit code N" after the command; "has", "ends
-with", "finished with" and "answered" as output words; "line N of /abs/path" and "lines N-M of
-/abs/path"; and a command's output as a bulleted list on the next line. A bare path with no line,
+before the quoted output; a next line whose `Output:` or `Result:` value opens with quoted output
+or a number; output in double quotes; "printed nothing", "no output", "exited N" or "exit code N"
+after the command; "has", "ends with", "finished with" and "answered" as output words; "line N
+of /abs/path" and "lines N-M of /abs/path"; and a command's output as a bulleted list on the next
+line. Each is read in the command's own sentence with code spans and quoted strings masked, and
+never from a bare `$ cmd` line's own arguments. A bare path with no line,
 a command described in words, "printed 0 lines" and a list of paths only are still rejected. See
 [CHANGELOG.md](CHANGELOG.md) for each shape.
 

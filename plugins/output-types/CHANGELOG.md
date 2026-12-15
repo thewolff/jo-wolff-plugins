@@ -8,13 +8,14 @@ All notable changes to output-types are recorded here. The format follows
 ### Changed
 
 - The mechanical receipt check accepts seven more `**CLAIM**` receipt shapes, all seen in replies the block-mode hook rejected on 2026-12-14 that named a real command or file and its real output:
-  - an output word later on the command's line with words before the quoted output ("printed the same hash, `682f...`");
-  - a next line opening `Output:` or `Result:` that carries a code span or a double-quoted string, or whose value opens with a number (a digit later in prose does not count);
+  - an output word later in the command's sentence with words before the quoted output ("printed the same hash, `682f...`");
+  - a next line whose `Output:` or `Result:` value opens with a code span, a double-quoted string or a number, signed or not (a digit or a quote later in prose does not count);
   - output in double quotes, straight or curly, in place of a code span;
-  - "printed nothing", "prints nothing", "no output", "exited N" or "exit code N" after the command;
-  - "has", "ends with", "finished with" and "answered" as output words after a command (the command reading used for the session record is unchanged);
+  - "printed nothing", "prints nothing" or "exited N" in the command's sentence, and "no output" or "exit code N" opening that sentence or right after an observation word ("gave no output", "failed with exit code 2");
+  - "ends with", "finished with" and "answered" as output words after a command, and "has" with the quoted output right after it (the command reading used for the session record is unchanged);
   - "line N of /abs/path" and "lines N-M of /abs/path", the path optionally in backticks, as the same receipt as `/abs/path:N`;
   - a command's output as a `-` or `*` bulleted list on the next line, after an output word and a closing colon on the command's line, or after a bare `Output:` or `Result:` line.
+- These shapes read the command's line with code spans and quoted strings masked, cut at its first sentence end: an output word inside quoted text, inside the command, or in a later sentence does not count, and neither does one after a modal or an expectation ("should have printed nothing", "expects exit code 0") or in a sentence with "according to". A bare `$ cmd` line is the command to its end, so its own arguments ("`$ echo no output`") are never read as its result.
 - Still rejected on purpose, with tests: a bare absolute path with no line; a relative or `~/` path, or "lines N-M" with no file; a command described in words with no command in code; "printed 0 lines"; a list of paths only; a list after a command with no output word ("Summarised from `` `git show ...` ``:").
 
 ## [0.5.0] - 2026-12-14

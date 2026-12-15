@@ -262,6 +262,66 @@ test("CLAIM: the on-purpose rejections stay rejected", () => {
   assert.equal(claim("Both are 1.6.0:\n- `/x/a/package.json`\n- `/x/b/package.json`"), NEEDS.CLAIM, "paths only");
 });
 
+// Review round 2 of the 0.5.1 shapes: the same-line matchers searched raw text, so an output word
+// inside a code span, inside the command, inside a quoted string or in a later sentence counted.
+// Each row is an unreceipted statement that has to stay rejected.
+const ADVERSARIAL = [
+  ["`npm test` checks the `printed` flag in `config.json`.", "output word inside a code span"],
+  ["`npm test` expects exit code 0 according to `README.md`.", "an exit code described, not observed"],
+  ["`npm test` sets `output:`\n- item", "output word and colon inside a code span, then a list"],
+  ["`npm test` sets `output`:\n- item", "output word inside a code span, colon outside, then a list"],
+  ["$ echo no output", "bare $ command: its own arguments"],
+  ['$ printf "printed nothing"', "bare $ command: a quoted argument"],
+  ["$ echo exit code 0", "bare $ command: exit code in its arguments"],
+  ["$ npm test printed nothing", "bare $ command: the whole line is the command"],
+  ["`echo printed nothing` ran.", "output phrase inside the command span"],
+  ["`grep -c exited 0` ran.", "exit phrase inside the command span"],
+  ['`npm test` (see "exited 0" in the docs) is slow.', "exit phrase inside a quoted string"],
+  ['`npm test` mentions "printed `ok`" somewhere.', "output word and item inside a quoted string"],
+  ["`npm test` checks `a -> b` in the config.", "arrow inside a code span"],
+  ["`npm test` failed. The docs said `ok`.", "output word in a later sentence"],
+  ["`npm test` failed! It printed nothing later.", "nothing-printed in a later sentence"],
+  ["`npm test` has a `--watch` flag.", "has with words before the span"],
+  ["`npm test` should have printed nothing.", "a modal before the result"],
+  ["`npm test` exited 0 according to `README.md`.", "a result attributed to a document"],
+  ["`npm test` is configured with exit code 0.", "exit code after a non-observation word"],
+  ["`npm test` should produce no output.", "no output after a modal"],
+  ["Command: `npm test`\nOutput: unavailable after 3 retries", "a digit inside prose on the Output: line"],
+  ["Command: `npm test`\nResult: not captured; see step 2", "a digit inside prose on the Result: line"],
+  ["Command: `npm test`\nResult: not captured; see `step 2`", "a code span later in prose on the Result: line"],
+];
+
+test("CLAIM adversarial table: an output word in a span, in the command, in a quote or in a later sentence is not a result", () => {
+  for (const [text, why] of ADVERSARIAL) assert.equal(claim(text), NEEDS.CLAIM, why);
+});
+
+test("CLAIM adversarial table: one positive per 0.5.1 shape still passes after the masking", () => {
+  const positives = [
+    ["`shasum -a 256 f` printed the same hash, `682f8e7e`, for both files.", "shape 1"],
+    ["Command: `band daemon status`\nOutput: `daemon stuck (pid 39158)`", "shape 2"],
+    ['`npx vitest run x.test.tsx` printed "Tests 40 passed (40)".', "shape 3"],
+    ["`git diff --quiet a b` printed nothing and exited 0.", "shape 4"],
+    ["`band room messages e0e1a60b` ends with `cool. i dont see a question?`.", "shape 5, a sentence end inside the output span"],
+    ["see line 41 of /Users/me/repo/src/routes/feeds.ts", "shape 6"],
+    ["`git log --oneline a..HEAD` printed three local commits:\n- `7c9d71a6`: the slide re-renders.", "shape 7"],
+  ];
+  for (const [text, why] of positives) assert.equal(claim(text), null, why);
+});
+
+test("CLAIM: signed numbers open an Output: or Result: value, and runs of spaces or tabs separate result words", () => {
+  assert.equal(claim("Command: `npm test`\nOutput: -1"), null);
+  assert.equal(claim("Command: `npm test`\nResult: +5"), null);
+  assert.equal(claim("Command: `npm test`\nOutput: −3"), null, "a Unicode minus");
+  assert.equal(claim("`npm test` exited  0"), null, "two spaces");
+  assert.equal(claim("`npm test` exited\t0"), null, "a tab");
+  assert.equal(claim("`npm test` gave  no  output"), null);
+  assert.equal(claim("`band room messages x` ends  with `ok`"), null);
+  assert.equal(claim("`npm test` exited  with  `exit code 1`"), null);
+  assert.equal(claim("`npm test`: no output."), null, "no output opening the command's sentence");
+  assert.equal(claim("`npm test` printed `ok`, so the build will pass."), null, "a modal after the result does not undo it");
+  assert.equal(claim("$ git status --porcelain\n→ (nothing)"), null, "a bare $ command's output on the next line");
+});
+
 test("hasFileLine: true for /abs/path:N and for line N of /abs/path; false for a relative path", () => {
   assert.equal(hasFileLine({ text: "see /srv/app/x.mjs:12" }), true);
   assert.equal(hasFileLine({ text: "Line 12 of `/srv/app/x.md` holds it" }), true);

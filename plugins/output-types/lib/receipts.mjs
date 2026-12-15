@@ -237,40 +237,76 @@ function fencesIn(text) {
 }
 
 /**
- * Where the command on `line` ends, or -1 when there is none. A command is a bare `$ cmd` at the
- * line's start, or an inline code span that opens with `$ ` or has a space inside (`npm run lint`);
- * a span without one (`handle()`, `resolveJudgeCommand`) names a symbol, not a command run.
+ * The command on `line`, or null when there is none: { end, bare }. A command is a bare `$ cmd` at
+ * the line's start (`bare`: the whole rest of the line is the command, its arguments included), or
+ * an inline code span that opens with `$ ` or has a space inside (`npm run lint`), ending at the
+ * span's close; a span without one (`handle()`, `resolveJudgeCommand`) names a symbol, not a command run.
  */
-function commandEnd(line) {
+function commandOn(line) {
   const bare = DOLLAR_LEAD.exec(line);
-  if (bare) return bare[0].length;
+  if (bare) return { end: bare[0].length, bare: true };
   for (const m of line.matchAll(CODE_SPAN)) {
-    if (/^\$ \S/.test(m[1]) || /\S[ \t]+\S/.test(m[1])) return m.index + m[0].length;
+    if (/^\$ \S/.test(m[1]) || /\S[ \t]+\S/.test(m[1])) return { end: m.index + m[0].length, bare: false };
   }
-  return -1;
+  return null;
+}
+
+/**
+ * `s` with the inside of every code span, then of every double-quoted string (straight or curly),
+ * replaced by `x` of the same length, the delimiters kept. An output word, an arrow, a colon or a
+ * sentence end inside quoted text is then not seen, and OUTPUT_ITEM still finds each quoted item.
+ */
+function maskQuoted(s) {
+  const inner = (m) => m[0] + "x".repeat(m.length - 2) + m.at(-1);
+  return s.replace(CODE_SPAN, inner).replace(/"[^"\n]+"|“[^”\n]+”/g, inner);
+}
+
+/** `masked` up to its first sentence end (`.`, `!` or `?` before whitespace or the end): the command's own sentence. */
+function ownSentence(masked) {
+  const stop = masked.search(/[.!?](?=\s|$)/);
+  return stop < 0 ? masked : masked.slice(0, stop);
+}
+
+/** True when `re` matches the command's sentence `rest` with no modal or expectation word before the match. */
+function observed(rest, re) {
+  const m = re.exec(rest);
+  return m !== null && !MODAL.test(rest.slice(0, m.index));
 }
 
 /**
  * True when a line holds a command followed by its output: `→`/`->` after it on the same line or
- * opening the next one; an output word later on the same line with the output quoted in code or in
- * double quotes after it, words allowed between (`` `npm test` printed the count, `tests 134` ``);
- * "printed nothing", "no output", "exited N" or "exit code N" after it on the same line; or a next
- * line opening `Output:` or `Result:` that carries quoted output or opens its value with a number; or output as a bulleted
- * list (`- x`, `* x`) on the next line, after an output word and a closing colon on the command's line
- * or after a bare `Output:`/`Result:` line. An output word with unquoted output is not enough.
+ * opening the next one; an output word later in the command's sentence with the output quoted in
+ * code or in double quotes after it, words allowed between (`` `npm test` printed the count, `tests 134` ``);
+ * "printed nothing", "exited N" or, right after an observation word, "no output" or "exit code N"
+ * in the command's sentence; or a next line whose `Output:` or `Result:` value opens with quoted
+ * output or a (signed) number; or output as a bulleted list (`- x`, `* x`) on the next line, after
+ * an output word and a closing colon in the command's sentence or after a bare `Output:`/`Result:` line.
+ * An output word with unquoted output is not enough, and none of these counts after a modal or an
+ * expectation (MODAL) or in a sentence that attributes it (ATTRIBUTED). Everything on the command's line is read with
+ * code spans and quoted strings masked (maskQuoted) and cut at the sentence end, so a word inside
+ * quoted text or in a later sentence never counts. A bare `$ cmd` line is the command to its end:
+ * its own arguments are never read as a result, so only an arrow or the next line can give its output.
  */
 function commandPair(text) {
   const lines = text.split("\n");
   for (let i = 0; i < lines.length; i++) {
-    const end = commandEnd(lines[i]);
-    if (end === -1) continue;
-    const rest = lines[i].slice(end);
-    if (ARROW.test(rest) || LATER_OUTPUT.test(rest) || NO_OUTPUT.test(rest)) return true;
-    if (i + 1 < lines.length && (ARROW_LINE.test(lines[i + 1]) || OUTPUT_LINE.test(lines[i + 1]))) return true;
-    // Output as a bulleted list: an output word and a closing colon on the command's line, or a bare
-    // `Output:`/`Result:` line after it, then a list item on the very next line.
-    if (i + 1 < lines.length && LIST_OUTPUT_LEAD.test(rest) && LIST_ITEM.test(lines[i + 1])) return true;
-    if (i + 2 < lines.length && OUTPUT_LIST_LINE.test(lines[i + 1]) && LIST_ITEM.test(lines[i + 2])) return true;
+    const cmd = commandOn(lines[i]);
+    if (!cmd) continue;
+    const next = i + 1 < lines.length ? lines[i + 1] : null;
+    if (cmd.bare) {
+      if (ARROW.test(maskQuoted(lines[i].slice(cmd.end)))) return true;
+    } else {
+      const masked = maskQuoted(lines[i].slice(cmd.end));
+      const rest = ownSentence(masked);
+      const said = ATTRIBUTED.test(rest) ? () => false : (re) => observed(rest, re);
+      if (said(ARROW) || said(LATER_OUTPUT) || said(NO_OUTPUT)) return true;
+      // Output as a bulleted list: an output word and a closing colon ending the command's line, in
+      // its own sentence, then a list item on the very next line.
+      if (next !== null && rest === masked && said(LIST_OUTPUT_LEAD) && LIST_ITEM.test(next)) return true;
+    }
+    if (next !== null && (ARROW_LINE.test(next) || OUTPUT_LINE.test(next))) return true;
+    // Or a bare `Output:`/`Result:` line after the command, then the list.
+    if (i + 2 < lines.length && OUTPUT_LIST_LINE.test(next) && LIST_ITEM.test(lines[i + 2])) return true;
   }
   return false;
 }
@@ -639,7 +675,7 @@ function commandCandidates(text) {
  * Words that put quoted output after them: "`npm test` printed `tests 134`", "`npm test` → `3 passed`".
  * A span whose preceding text (back to the previous span) ends in one of these is output, not a command.
  */
-const OUTPUT_WORDS = String.raw`→|->|=>|\b(?:printed|prints|returned|returns|gave|gives|shows|showed|output|outputs|says|said|reads|listed|lists|reported|reports|exited with|exits with)\b`;
+const OUTPUT_WORDS = String.raw`→|->|=>|\b(?:printed|prints|returned|returns|gave|gives|shows|showed|output|outputs|says|said|reads|listed|lists|reported|reports|exited[ \t]+with|exits[ \t]+with)\b`;
 const OUTPUT_LEAD = new RegExp(String.raw`(?:${OUTPUT_WORDS})[ \t]*:?[ \t]*$`, "i");
 /** The text after a span holds an output marker: that span is a command with its own output. */
 const OUTPUT_MARK = new RegExp(OUTPUT_WORDS, "i");
@@ -653,20 +689,41 @@ const LIST_JOIN = /^\s*,?\s*(?:(?:and|or|plus|with)\s+)?$/i;
  * "has `x`", "finished with no conflicts … `x`", "answered `x`"). Kept out of OUTPUT_WORDS so the
  * command reading in commandsIn is unchanged.
  */
-const PAIR_OUTPUT_WORDS = String.raw`${OUTPUT_WORDS}|\b(?:has|ends with|finished with|answered)\b`;
+const PAIR_OUTPUT_WORDS = String.raw`${OUTPUT_WORDS}|\b(?:ends[ \t]+with|finished[ \t]+with|answered)\b`;
 /** Quoted output: a code span, or a non-empty double-quoted string (straight or curly quotes). */
 const OUTPUT_ITEM = String.raw`(?:\x60[^\x60\n]+\x60|"[^"\n]+"|“[^”\n]+”)`;
-/** After a command, on its line: an output word, then (with any words between) quoted output (commandPair). */
-const LATER_OUTPUT = new RegExp(String.raw`(?:${PAIR_OUTPUT_WORDS})[^\n]*?${OUTPUT_ITEM}`, "i");
-/** After a command, on its line: an explicit report that it printed nothing, or its exit code (commandPair). */
-const NO_OUTPUT = /\b(?:printed|prints) nothing\b|\bno output\b|\bexited \d+\b|\bexit code \d+\b/i;
 /**
- * A line opening `Output:` or `Result:` (after list or quote markers) that carries quoted output, or
- * whose value opens with a number ("Output: 46", "Result: 3 passed"). A digit later in prose
- * ("Output: unavailable after 3 retries") is not output.
+ * In the command's masked sentence (commandPair): an output word, then (with any words between)
+ * quoted output; or "has" with the quoted output right after it ("`cat f` has `x`", never
+ * "`npm test` has a `--watch` flag"). Masking keeps an output word inside a span or quote from counting.
  */
-const OUTPUT_LINE = new RegExp(String.raw`^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+|>[ \t]*)*(?:\*\*)?(?:output|result)(?:\*\*)?[ \t]*:(?:.*?${OUTPUT_ITEM}|(?:\*\*)?[ \t]*\d)`, "i");
-/** After a command, on its line: an output word, then the line ends in a colon, introducing a bulleted list (commandPair). */
+const LATER_OUTPUT = new RegExp(String.raw`(?:${PAIR_OUTPUT_WORDS})[^\n]*?${OUTPUT_ITEM}|\bhas[ \t]+${OUTPUT_ITEM}`, "i");
+/**
+ * Words that make the command's sentence a description rather than a result (commandPair): a modal
+ * or an expectation before the result ("should have printed nothing", "expects `ok`"), or an
+ * attribution anywhere in it ("exited 0 according to `README.md`").
+ */
+const MODAL = /\b(?:should|would|could|must|might|may|will|expects?|expected|supposed[ \t]+to)\b/i;
+const ATTRIBUTED = /\baccording[ \t]+to\b/i;
+/**
+ * In the command's masked sentence (commandPair): a report that it printed nothing or of its exit
+ * code. "printed nothing", "prints nothing" and "exited N" carry their own observation verb and count
+ * anywhere in the sentence. The bare nouns "no output" and "exit code N" count only at the sentence's
+ * start or right after an observation word ("gave no output", "failed with exit code 2"), so a
+ * described expectation ("expects exit code 0 according to `README.md`") is not a result.
+ */
+const OBSERVED = String.raw`(?:printed|prints|gave|gives|returned|returns|produced|produces|had|(?:exited|exits|failed|fails|finished|ended|passed|succeeded|completed)[ \t]+with)`;
+const NO_OUTPUT = new RegExp(
+  String.raw`\b(?:printed|prints)[ \t]+nothing\b|\bexited[ \t]+(?:with[ \t]+(?:exit[ \t]+)?(?:code|status)[ \t]+)?\d+\b|(?:^[\s,:;]*|\b${OBSERVED}[ \t]+(?:an?[ \t]+)?)(?:no[ \t]+output\b|exit[ \t]+code[ \t]+\d+\b)`,
+  "i",
+);
+/**
+ * A line opening `Output:` or `Result:` (after list or quote markers) whose value opens with quoted
+ * output or a number, signed or not ("Output: `ok`", "Output: 46", "Result: -1"). A digit or a quote
+ * later in prose ("Output: unavailable after 3 retries", "Result: not captured; see `step 2`") is not output.
+ */
+const OUTPUT_LINE = new RegExp(String.raw`^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+|>[ \t]*)*(?:\*\*)?(?:output|result)(?:\*\*)?[ \t]*:(?:\*\*)?[ \t]*(?:${OUTPUT_ITEM}|[+\-−]?\d)`, "i");
+/** In the command's masked sentence: an output word, then the line ends in a colon, introducing a bulleted list (commandPair). */
 const LIST_OUTPUT_LEAD = new RegExp(String.raw`(?:${PAIR_OUTPUT_WORDS})[^\n]*:[ \t]*$`, "i");
 /** A line that is only `Output:` or `Result:` (after list or quote markers), introducing a bulleted list. */
 const OUTPUT_LIST_LINE = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+|>[ \t]*)*(?:\*\*)?(?:output|result)(?:\*\*)?[ \t]*:(?:\*\*)?[ \t]*$/i;
