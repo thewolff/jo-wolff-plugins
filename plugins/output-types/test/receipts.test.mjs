@@ -14,6 +14,7 @@ import {
   blockEnabled,
   configPath,
   extractStatements,
+  hasFileLine,
   judgeEnabled,
   judgeFor,
   judgePrompt,
@@ -214,6 +215,49 @@ test("CLAIM shape 5: has, ends with, finished with and answered are output words
   assert.equal(claim("`cat /x/config.json` has `\"block\": true`."), null);
   assert.equal(claim("`curl -s localhost:3000/health` answered `ok`."), null);
   assert.equal(claim("`npm test` has run."), NEEDS.CLAIM, "an output word with nothing quoted after it");
+});
+
+test("CLAIM shape 6: line N of /abs/path, or lines N-M of it, path in backticks or not, passes like /abs/path:N", () => {
+  assert.equal(claim("The ledger printed it. Line 12 of `/Users/me/review/walkthrough-decisions.md` now holds it."), null, "block 20");
+  assert.equal(claim("see line 41 of /Users/me/repo/src/routes/feeds.ts"), null);
+  assert.equal(claim("lines 391-407 of `/srv/app/plan.md` say so"), null);
+  assert.equal(claim("lines 391–407 of /srv/app/plan.md say so"), null, "en dash");
+  assert.equal(claim("line 12 of `walkthrough-decisions.md` holds it"), NEEDS.CLAIM, "a relative path");
+  assert.equal(claim("line 12 of src/routes/feeds.ts holds it"), NEEDS.CLAIM, "a relative path, no backticks");
+  assert.equal(claim("line 12 of ~/repo/feeds.ts holds it"), NEEDS.CLAIM, "a ~/ path");
+  assert.equal(claim("line 12 of the decisions file holds it"), NEEDS.CLAIM, "no path");
+  assert.equal(claim("From the same file, lines 467–476."), NEEDS.CLAIM, "lines with no file");
+  assert.equal(claim("the route is in /Users/me/repo/src/routes/feeds.ts"), NEEDS.CLAIM, "a bare absolute path with no line");
+});
+
+test("CLAIM shape 7: a command's output as a bulleted list passes where the same output as prose or a code block would", () => {
+  assert.equal(claim("`git log --oneline 06e25380..HEAD` printed three local commits:\n- `7c9d71a6`: the video slide re-renders.\n- `509c0ee7`: the test restores its stub."), null, "block 21");
+  assert.equal(claim("`git log --oneline origin/main..HEAD` in `/x/eng-3081` printed four commits:\n- `5b4b84e0`: the video re-renders;"), null, "block 39");
+  assert.equal(claim("`npm test` printed:\n* tests 134\n* pass 134"), null, "a star bullet");
+  assert.equal(claim("Command: `band daemon status`\nOutput:\n- daemon running (v0.6.3)"), null, "a bare Output: line then the list");
+  assert.equal(claim("printed three local commits:\n- `7c9d71a6`\n- `509c0ee7`"), NEEDS.CLAIM, "a bulleted list with no command");
+  assert.equal(claim("- `7c9d71a6`\n- `509c0ee7`"), NEEDS.CLAIM, "a bulleted list alone");
+  assert.equal(claim("`git log --oneline` printed three local commits:"), NEEDS.CLAIM, "a command with no output");
+  assert.equal(claim("`git log --oneline` printed three local commits:\n\n- `7c9d71a6`"), NEEDS.CLAIM, "the list follows the command's line directly");
+  assert.equal(claim("`git log --oneline` printed three local commits.\n- `7c9d71a6`"), NEEDS.CLAIM, "no colon introduces the list");
+  assert.equal(claim("Summarised from `git -C /x show c4ebd9d:plan-review.md`, lines 391–407.\n- **Signing up:** in a browser."), NEEDS.CLAIM, "block 18: no output word before the list");
+  assert.equal(claim("an exact copy made with `git -C /x show c4ebd9d:plan.md > /tmp/pr.md`:\n- Line 531 says so."), NEEDS.CLAIM, "block 24: no output word before the list");
+  assert.equal(claim("`handle()` printed:\n- null"), NEEDS.CLAIM, "a symbol is not a command");
+  assert.equal(claim("`npm test` printed:\n- "), NEEDS.CLAIM, "an empty list item is not output");
+  assert.equal(claim("I listed the token library's `package.json` in each worktree. Both are 1.6.0:\n- `/x/a/package.json`\n- `/x/b/package.json`"), NEEDS.CLAIM, "block 23: paths only");
+});
+
+test("CLAIM: the on-purpose rejections stay rejected", () => {
+  assert.equal(claim("the route is in /Users/me/repo/src/routes/feeds.ts"), NEEDS.CLAIM, "a bare absolute path with no line");
+  assert.equal(claim("I ran the log command and it showed the three commits."), NEEDS.CLAIM, "a command described in words");
+  assert.equal(claim("`git ls-remote --heads origin codex-parity-strategy` printed 0 lines, so nothing is on GitHub yet."), NEEDS.CLAIM, "block 41: printed 0 lines");
+  assert.equal(claim("Both are 1.6.0:\n- `/x/a/package.json`\n- `/x/b/package.json`"), NEEDS.CLAIM, "paths only");
+});
+
+test("hasFileLine: true for /abs/path:N and for line N of /abs/path; false for a relative path", () => {
+  assert.equal(hasFileLine({ text: "see /srv/app/x.mjs:12" }), true);
+  assert.equal(hasFileLine({ text: "Line 12 of `/srv/app/x.md` holds it" }), true);
+  assert.equal(hasFileLine({ text: "line 12 of x.md holds it" }), false);
 });
 
 // The three class (a) statements from the same review: labelled with no receipt of their own. These are

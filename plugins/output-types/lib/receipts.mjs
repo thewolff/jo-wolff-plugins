@@ -28,8 +28,9 @@
 //   receipt, never invents one.
 //
 // WHAT COUNTS AS A RECEIPT SHAPE (the mechanical stage, deterministic)
-//   CLAIM: an absolute `/`-rooted `file:line` or `file:line-line` (a relative or `~/` path is
-//   not one); or a command and what it gave, written as one of
+//   CLAIM: an absolute `/`-rooted `file:line` or `file:line-line`, or "line N of /abs/path" /
+//   "lines N-M of /abs/path" (a relative or `~/` path is not one); or a command and what it
+//   gave, written as one of
 //     - a fenced block holding the command and its output (two or more non-empty lines), or a
 //       fenced command plus a result phrase (`→`, exit, returned, printed, output, pass, …);
 //     - a command with `→ output` or `-> output` after it on the same line or opening the next
@@ -214,6 +215,10 @@ export function extractStatements(md) {
 // ─── the mechanical stage ───────────────────────────────────────────────────────────────
 
 const ABS_FILE_LINE = /(?<![\w.~])\/(?:[\w.@+~\-]+\/)*[\w.@+~\-]+:\d+(?:[-–]\d+)?(?!\d)/;
+/** "line N of /abs/path" or "lines N-M of /abs/path", the path optionally in backticks: the same receipt as `/abs/path:N`. */
+const LINE_OF_FILE = /\blines?[ \t]+\d+(?:[ \t]*[-–][ \t]*\d+)?[ \t]+of[ \t]+`?\/(?:[\w.@+~\-]+\/)*[\w.@+~\-]+/i;
+/** True when `text` carries an absolute file and line, in either form. */
+const fileLineIn = (text) => ABS_FILE_LINE.test(text) || LINE_OF_FILE.test(text);
 const CODE = /`[^`\n]+`|^[ \t]*(?:`{3,}|~{3,})/m;
 const RESULT = /→|->|\bexit(?:ed|s)?\b|\bstatus\b|\breturn(?:ed|s)?\b|\bprint(?:ed|s)?\b|\boutput\b|\bresult(?:ed|s)?\b|\bpass(?:ed|es|ing)?\b|\bfail(?:ed|s|ing|ures?)?\b|\bgreen\b|\bok\b|\bshow(?:ed|s)?\b|\breport(?:ed|s)?\b|\bprinted\b/i;
 /** A bare `$ cmd` after the line's indentation and list or quote markers. */
@@ -250,8 +255,9 @@ function commandEnd(line) {
  * opening the next one; an output word later on the same line with the output quoted in code or in
  * double quotes after it, words allowed between (`` `npm test` printed the count, `tests 134` ``);
  * "printed nothing", "no output", "exited N" or "exit code N" after it on the same line; or a next
- * line opening `Output:` or `Result:` that carries quoted output or a number. An output word with
- * unquoted output is not enough.
+ * line opening `Output:` or `Result:` that carries quoted output or a number; or output as a bulleted
+ * list (`- x`, `* x`) on the next line, after an output word and a closing colon on the command's line
+ * or after a bare `Output:`/`Result:` line. An output word with unquoted output is not enough.
  */
 function commandPair(text) {
   const lines = text.split("\n");
@@ -261,6 +267,10 @@ function commandPair(text) {
     const rest = lines[i].slice(end);
     if (ARROW.test(rest) || LATER_OUTPUT.test(rest) || NO_OUTPUT.test(rest)) return true;
     if (i + 1 < lines.length && (ARROW_LINE.test(lines[i + 1]) || OUTPUT_LINE.test(lines[i + 1]))) return true;
+    // Output as a bulleted list: an output word and a closing colon on the command's line, or a bare
+    // `Output:`/`Result:` line after it, then a list item on the very next line.
+    if (i + 1 < lines.length && LIST_OUTPUT_LEAD.test(rest) && LIST_ITEM.test(lines[i + 1])) return true;
+    if (i + 2 < lines.length && OUTPUT_LIST_LINE.test(lines[i + 1]) && LIST_ITEM.test(lines[i + 2])) return true;
   }
   return false;
 }
@@ -273,7 +283,7 @@ export const NEEDS = Object.freeze({
 /** null when the statement carries a receipt shape for its label; otherwise what it needs. */
 export function missingReceipt({ label, text }) {
   if (label === "CLAIM") {
-    if (ABS_FILE_LINE.test(text)) return null;
+    if (fileLineIn(text)) return null;
     const fences = fencesIn(text);
     if (fences.some((f) => f.lines.length >= 2)) return null;
     if (fences.length && RESULT.test(text)) return null;
@@ -652,6 +662,12 @@ const LATER_OUTPUT = new RegExp(String.raw`(?:${PAIR_OUTPUT_WORDS})[^\n]*?${OUTP
 const NO_OUTPUT = /\b(?:printed|prints) nothing\b|\bno output\b|\bexited \d+\b|\bexit code \d+\b/i;
 /** A line opening `Output:` or `Result:` (after list or quote markers) that carries quoted output or a number. */
 const OUTPUT_LINE = new RegExp(String.raw`^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+|>[ \t]*)*(?:\*\*)?(?:output|result)(?:\*\*)?[ \t]*:.*?(?:${OUTPUT_ITEM}|\d)`, "i");
+/** After a command, on its line: an output word, then the line ends in a colon, introducing a bulleted list (commandPair). */
+const LIST_OUTPUT_LEAD = new RegExp(String.raw`(?:${PAIR_OUTPUT_WORDS})[^\n]*:[ \t]*$`, "i");
+/** A line that is only `Output:` or `Result:` (after list or quote markers), introducing a bulleted list. */
+const OUTPUT_LIST_LINE = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+|>[ \t]*)*(?:\*\*)?(?:output|result)(?:\*\*)?[ \t]*:(?:\*\*)?[ \t]*$/i;
+/** A markdown list item with content: `- x` or `* x`, indentation allowed. */
+const LIST_ITEM = /^[ \t]*[-*][ \t]+\S/;
 
 /** A fence opener whose info string names a shell. */
 const SHELL_FENCE = /^[ \t]*(?:`{3,}|~{3,})[ \t]*(?:sh|bash|zsh|shell|console|shellsession)\b/i;
@@ -833,5 +849,5 @@ export function renderRecordParts(matched, { capped = 0 } = {}) {
 
 /** True when a statement carries an absolute file:line, which the judge can read from disk without a record. */
 export function hasFileLine(statement) {
-  return ABS_FILE_LINE.test(statement?.text ?? "");
+  return fileLineIn(statement?.text ?? "");
 }
