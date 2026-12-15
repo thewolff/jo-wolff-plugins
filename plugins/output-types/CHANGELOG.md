@@ -3,6 +3,20 @@
 All notable changes to output-types are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.5.1] - 2026-12-15
+
+### Changed
+
+- The mechanical receipt check accepts seven more `**CLAIM**` receipt shapes, all seen in replies the block-mode hook rejected on 2026-12-14 that named a real command or file and its real output:
+  - an output word later on the command's line with words before the quoted output ("printed the same hash, `682f...`");
+  - a next line opening `Output:` or `Result:` that carries a code span, a double-quoted string or a number;
+  - output in double quotes, straight or curly, in place of a code span;
+  - "printed nothing", "prints nothing", "no output", "exited N" or "exit code N" after the command;
+  - "has", "ends with", "finished with" and "answered" as output words after a command (the command reading used for the session record is unchanged);
+  - "line N of /abs/path" and "lines N-M of /abs/path", the path optionally in backticks, as the same receipt as `/abs/path:N`;
+  - a command's output as a `-` or `*` bulleted list on the next line, after an output word and a closing colon on the command's line, or after a bare `Output:` or `Result:` line.
+- Still rejected on purpose, with tests: a bare absolute path with no line; a relative or `~/` path, or "lines N-M" with no file; a command described in words with no command in code; "printed 0 lines"; a list of paths only; a list after a command with no output word ("Summarised from `` `git show ...` ``:").
+
 ## [0.5.0] - 2026-12-14
 
 ### Changed

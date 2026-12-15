@@ -316,6 +316,16 @@ Known limits:
 
 - Rarely, when two rotated tool-log files start in the same millisecond, one recent call can drop from the tool log.
 
+## Changes in 0.5.1
+
+The mechanical stage accepts seven more `**CLAIM**` receipt shapes: an output word with words
+before the quoted output; a next line opening `Output:` or `Result:`; output in double quotes;
+"printed nothing", "no output", "exited N" or "exit code N" after the command; "has", "ends
+with", "finished with" and "answered" as output words; "line N of /abs/path" and "lines N-M of
+/abs/path"; and a command's output as a bulleted list on the next line. A bare path with no line,
+a command described in words, "printed 0 lines" and a list of paths only are still rejected. See
+[CHANGELOG.md](CHANGELOG.md) for each shape.
+
 ## Changes in 0.5.0
 
 Codex support: the Stop check reads tool calls from a Codex-only tool log, recorded by `hooks/codex-tool-log.mjs`. See the Codex section above and [CHANGELOG.md](CHANGELOG.md).
