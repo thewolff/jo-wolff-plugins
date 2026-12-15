@@ -14,6 +14,7 @@
 // ${XDG_STATE_HOME:-~/.local/state}/brb/errors.log and the session starts without the context.
 
 import { runHook, invokedDirectly } from "../lib/hook-runner.mjs";
+import { codexRunOptions } from "../lib/harness.mjs";
 import { readAway } from "../lib/state.mjs";
 import { awayInstruction, holdCommand } from "../lib/text.mjs";
 
@@ -31,4 +32,4 @@ export function handle(input, { env = process.env } = {}) {
   };
 }
 
-if (invokedDirectly(import.meta.url)) runHook("SessionStart", import.meta.url, { plugin: "brb", quiet: false });
+if (invokedDirectly(import.meta.url)) runHook("SessionStart", import.meta.url, { plugin: "brb", quiet: false, ...codexRunOptions("SessionStart") });

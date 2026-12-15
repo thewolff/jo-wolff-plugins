@@ -1,6 +1,6 @@
 ---
 name: release-gate
-description: Mechanical release checklist for one plugin in this repository. Use proactively before any plugin version bump, PR or marketplace publish. Snapshots the head commit by writing each blob with git cat-file and checking its hash (no checkout, no hooks, no attribute or filter conversion; links and submodules refused), then runs the path scrub, the version match across plugin.json, package.json and both marketplace entries (.claude-plugin and .omp-plugin; a plugin missing from either fails) plus the three release texts ledger's `gate check` `docs` row wants (a CHANGELOG.md entry, a README release heading, the root README naming the plugin), README consistency against the plugin's hooks, skills and agents, and, only when the prompt says execute and the head sha, `node --test` in a credential-free environment on the CI node major. The ledger plugin gate is reported unavailable, because it checks live HEAD rather than the captured sha. Reports pass, fail or unavailable per check with the command and its output. Executes and reports only; never edits, never pushes, never installs.
+description: Mechanical release checklist for one plugin in this repository. Use proactively before any plugin version bump, PR or marketplace publish. Snapshots the head commit by writing each blob with git cat-file and checking its hash (no checkout, no hooks, no attribute or filter conversion; links and submodules refused), then runs the path scrub, the version match across plugin.json, .omp-plugin/plugin.json and .codex-plugin/plugin.json where present, package.json and both marketplace entries (.claude-plugin and .omp-plugin; a plugin missing from either fails) plus the three release texts ledger's `gate check` `docs` row wants (a CHANGELOG.md entry, a README release heading, the root README naming the plugin), README consistency against the plugin's hooks, skills and agents, and, only when the prompt says execute and the head sha, `node --test` in a credential-free environment on the CI node major. The ledger plugin gate is reported unavailable, because it checks live HEAD rather than the captured sha. Reports pass, fail or unavailable per check with the command and its output. Executes and reports only; never edits, never pushes, never installs.
 tools: Read, Grep, Glob, Bash
 model: haiku
 ---
@@ -144,6 +144,7 @@ output lines that decided it. Quote every substitution in every command.
 4. **Version match.** Read and compare, in the snapshot:
    - `version` in `plugins/<name>/.claude-plugin/plugin.json`;
    - `version` in `plugins/<name>/.omp-plugin/plugin.json` (when the file exists);
+   - `version` in `plugins/<name>/.codex-plugin/plugin.json` (when the file exists);
    - `version` in `plugins/<name>/package.json` (when the file exists);
    - both marketplace files, `.claude-plugin/marketplace.json` and `.omp-plugin/marketplace.json`:
      each needs an entry whose `name` is the plugin and whose `source` is `./plugins/<name>`.

@@ -300,6 +300,32 @@ general was kept.
 | `hooks/repo-rules-inject.mjs` + `lib/repo-rules-walk.mjs` + `lib/budget-fit.mjs` | `hooks/repo-rules-inject.mjs`, `lib/repo-rules.mjs` | the `tmpdir()/newdle-repo-rules-<id>.json` state file (now under the plugin's XDG state dir); the shipyard-specific comments; `budget-fit-cli.mjs` (a CLI no hook called) was not ported |
 | `agents/beefy-builder.md`, `agents/beefy-research.md` | not ported | both are shipyard-specific end to end (Newdle monorepo ownership, `.projects/` sync, Linear closing); `beefy-builder` stays in the default builder class so a repository that ships its own is gated |
 
+## Codex
+
+Supported on Codex 0.175.0, within the limits below.
+
+Proved live on Codex 0.175.0 (Jo's run, 2026-12-11; results in `plugins/plugin-kit/test/fixtures/codex-0.175.0-part4-live/`):
+
+- the `delegation` skill is listed
+
+Proved offline, against captured Codex payloads:
+
+- its 11 agents are generated as Codex agent files by plugin-kit (`plugins/plugin-kit/codex-agents/`)
+
+Not proved on Codex:
+
+- Codex listing and running the generated agents (the post-install check)
+
+Gaps Jo accepted (2026-12-14):
+
+- **G7:** agents run on Codex's default model: Claude model names mean nothing to Codex.
+- **G13:** the subagent brief check does not run: the brief reaches the hook encrypted (inferred from the captured, redacted payload).
+- **G9:** Codex runs a hook only after you trust it in `/hooks`, and again after its file changes.
+
+## Changes in 0.1.7
+
+Docs only: a Codex section. See the Codex section above and [CHANGELOG.md](CHANGELOG.md).
+
 ## Changes in 0.1.6
 
 Docs only. *Config* says the session-brief gate reads a file with a wrong-typed field field by

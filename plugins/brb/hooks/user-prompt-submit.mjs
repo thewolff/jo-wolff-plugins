@@ -103,6 +103,7 @@
 // stdout itself.
 
 import { logError, runHook, invokedDirectly } from "../lib/hook-runner.mjs";
+import { codexRunOptions } from "../lib/harness.mjs";
 import { clearReturned, endHold, showItem, tickItem } from "../lib/back.mjs";
 import { bandPrompt } from "../lib/band.mjs";
 import { archiveDigest, bandOwnerIds, digestPath, freshAway, nextHold, pinConflict, readAway, readChecklist, readDigest, renderDigest, withAwayLock, writeAway } from "../lib/state.mjs";
@@ -385,4 +386,4 @@ function answer(sessionId, text, b, input, env, now, afterSnapshot) {
   });
 }
 
-if (invokedDirectly(import.meta.url)) runHook("UserPromptSubmit", import.meta.url, { plugin: "brb", quiet: false });
+if (invokedDirectly(import.meta.url)) runHook("UserPromptSubmit", import.meta.url, { plugin: "brb", quiet: false, ...codexRunOptions("UserPromptSubmit") });

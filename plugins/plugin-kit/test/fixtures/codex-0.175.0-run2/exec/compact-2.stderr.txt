@@ -1,0 +1,55 @@
+session id: 01a26348-9bd6-7bf1-8cc3-c3d53a385175
+hook: PreCompact
+hook: PreCompact Completed
+hook: PreModelRequest
+hook: PreModelRequest Completed
+hook: PostModelRequest
+hook: PostModelRequest Completed
+hook: PostCompact
+hook: PostCompact Completed
+hook: SessionStart
+hook: SessionStart
+hook: SessionStart
+hook: SessionStart Completed
+hook: SessionStart Completed
+hook: SessionStart Completed
+hook: SessionStart
+hook: SessionStart
+hook: SessionStart
+hook: SessionStart Completed
+hook: SessionStart Completed
+hook: SessionStart Completed
+hook: UserPromptSubmit
+hook: UserPromptSubmit Completed
+hook: PreModelRequest
+hook: PreModelRequest Completed
+hook: PostModelRequest
+hook: PostModelRequest Completed
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+hook: PreCompact
+hook: PreCompact Completed
+hook: PreModelRequest
+hook: PreModelRequest Completed
+hook: PostModelRequest
+hook: PostModelRequest Completed
+hook: PostCompact
+hook: PostCompact Completed
+hook: SessionStart
+hook: SessionStart
+hook: SessionStart
+hook: SessionStart Completed
+hook: SessionStart Completed
+hook: SessionStart Completed
+hook: PreModelRequest
+hook: PreModelRequest Completed
+hook: PostModelRequest
+hook: PostModelRequest Completed
+hook: Stop
+hook: Stop Completed

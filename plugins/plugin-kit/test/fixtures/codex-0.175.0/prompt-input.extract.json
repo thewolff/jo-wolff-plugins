@@ -1,0 +1,7 @@
+{
+  "note": "lines of `codex debug prompt-input probe` naming the probe skill or role; the full input is not kept",
+  "lines": [
+    "\"description\": \"Agent type override for the new agent. Omit unless explicitly asked. The selected role applies regardless of how much parent history is inherited.\\nAvailable roles:\\nprobe-role: {\\nCodex capture probe role. Use it only when asked to spawn the probe subagent.\\n}\\ndefault: {\\nDefault agent.\\n}\\nexplorer: {\\nUse `explorer` for specific codebase questions.\\nExplorers are fast and autho",
+    "\"text\": \"<skills_instructions>\\n## Skills\\nA skill is a set of local instructions to follow that is stored in a `SKILL.md` file. Below is the list of skills that can be used. Each entry includes a name, description, and a short path that can be expanded into an absolute path using the skill roots table.\\n### Skill roots\\n- `r0` = `/Users/example/.agents/skills`\\n- `r1` = `<codex-home>/skills/.syst"
+  ]
+}

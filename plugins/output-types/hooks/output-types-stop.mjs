@@ -71,6 +71,7 @@ import {
   zeroLabelConfig,
 } from "../lib/receipts.mjs";
 import { bandReplies, handbackMessage, lastAssistantText, readSession, toolCallsOf, turnToolCalls } from "../lib/transcript.mjs";
+import { codexRunOptions, harnessOf, toolHistory } from "../lib/harness.mjs";
 
 export const JUDGE_DEADLINE_MS = 55_000;
 
@@ -127,6 +128,29 @@ export function extractReport(input, session) {
 }
 
 const resolve = (session) => (typeof session === "function" ? session() : session);
+
+/**
+ * Codex: the session turnToolCalls and withRecords read, built from output-types' Codex tool log
+ * (lib/harness.mjs; hooks/codex-tool-log.mjs records it) in place of the transcript, which on
+ * Codex holds no tool_use rows (plan U5, v6). Each recorded call is an assistant tool_use plus a
+ * user tool_result carrying its response; the calls of turn `turnId` follow one synthetic turn
+ * opener, so the current turn is exactly that turn's calls. `whole` is true: the log is the whole
+ * session. Null when there is no log.
+ */
+export function codexSession(sessionId, turnId, env = process.env) {
+  const calls = toolHistory("output-types", sessionId, { env });
+  if (calls === null) return null;
+  const entries = [];
+  const add = (c) => {
+    const input = c.tool_input && typeof c.tool_input === "object" ? c.tool_input : {};
+    entries.push({ type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id: c.tool_use_id, name: c.tool_name, input }] } });
+    entries.push({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: c.tool_use_id, content: c.response_text, is_error: false }] } });
+  };
+  for (const c of calls) if (c.turn_id !== turnId) add(c);
+  entries.push({ type: "user", message: { role: "user", content: "(turn)" } });
+  for (const c of calls) if (c.turn_id === turnId) add(c);
+  return { entries, whole: true };
+}
 
 /**
  * The zero-label rule: { systemMessage } or null. Null unless the rule is not off; on Stop,
@@ -254,8 +278,14 @@ export async function handle(input, { env = process.env, startedAt = runnerStart
   if (isOff(env)) return null;
   const src = sourceFor(input);
   // One bounded read, on demand: a short labelled reply that carries its own text costs nothing.
+  // On Codex the tool calls come from the Codex tool log, never Codex's transcript (codexSession).
+  const codex = harnessOf(env) === "codex";
   let raw;
-  const readRaw = () => (raw === undefined ? (raw = src.transcript ? readSession(src.transcript, { skipSidechain: false }) : null) : raw);
+  const readRaw = () => {
+    if (raw !== undefined) return raw;
+    if (codex) return (raw = typeof input?.session_id === "string" ? codexSession(input.session_id, input.turn_id, env) : null);
+    return (raw = src.transcript ? readSession(src.transcript, { skipSidechain: false }) : null);
+  };
   const session = () => {
     const r = readRaw();
     return r && src.skipSidechain ? { entries: r.entries.filter((e) => e.isSidechain !== true), whole: r.whole } : r;
@@ -336,5 +366,5 @@ if (invokedDirectly(import.meta.url)) {
   // The deadline is chosen before stdin is read: a config read is cheap, and the runner's timer
   // must be running before anything that can hang.
   const deadlineMs = Number(process.env.OUTPUT_TYPES_STOP_DEADLINE_MS) || (judgeEnabled(process.env) ? JUDGE_DEADLINE_MS : DEADLINE_MS);
-  runHook("Stop", import.meta.url, { plugin: "output-types", quiet: false, deadlineMs });
+  runHook("Stop", import.meta.url, { plugin: "output-types", quiet: false, deadlineMs, ...codexRunOptions("Stop") });
 }

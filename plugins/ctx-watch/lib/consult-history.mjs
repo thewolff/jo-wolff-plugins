@@ -45,6 +45,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { promptHistory, toolHistory } from "./harness.mjs";
 
 export const CHECK = "consult-history";
 export const MODES = Object.freeze(["off", "warn", "block"]);
@@ -189,6 +190,25 @@ export function isCtxCall(e) {
     if (CTX_TOOL.test(p.name)) return true;
     return p.name === "Bash" && typeof p.input?.command === "string" && CTX_SHELL.test(p.input.command);
   });
+}
+
+/**
+ * Codex: the entries finding() reads, built from ctx-watch's Codex tool log (lib/harness.mjs;
+ * hooks/codex-tool-log.mjs records it): each recorded call an assistant entry with one tool_use
+ * (name = tool_name, input = tool_input), each recorded prompt a user entry with origin.kind
+ * "human" (only user prompts fire UserPromptSubmit on Codex, plan G11), each stamped with its
+ * record time and sorted by it (a prompt first on a tie). Empty when the log holds nothing; null
+ * when there is no log, so the caller takes the no-transcript path. Codex's transcript is never read.
+ */
+export function codexEntries(sessionId, env = process.env) {
+  const calls = toolHistory("ctx-watch", sessionId, { env });
+  const prompts = promptHistory("ctx-watch", sessionId, { env });
+  if (calls === null && prompts === null) return null;
+  const rows = [
+    ...(prompts ?? []).map((p) => ({ at: p.ts, order: 0, e: { type: "user", origin: { kind: "human" }, timestamp: p.ts, message: { role: "user", content: p.prompt } } })),
+    ...(calls ?? []).map((c) => ({ at: c.ts, order: 1, e: { type: "assistant", timestamp: c.ts, message: { role: "assistant", content: [{ type: "tool_use", name: c.tool_name, input: c.tool_input }] } } })),
+  ];
+  return rows.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.order - b.order)).map((r) => r.e);
 }
 
 /** The final assistant text: the payload's, else the transcript's last assistant entry with text. */

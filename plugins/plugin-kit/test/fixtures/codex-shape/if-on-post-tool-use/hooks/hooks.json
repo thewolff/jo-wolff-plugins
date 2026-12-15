@@ -1,0 +1,5 @@
+{
+  "hooks": {
+    "PostToolUse": [{ "matcher": "Bash", "hooks": [{ "type": "command", "if": "Bash(ctx *)", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/post.mjs\"", "timeout": 5 }] }]
+  }
+}

@@ -74,11 +74,24 @@ import { splitNeedsYou, normalizeLine, fireText } from "./sections.mjs";
 import { loadConfig, readAway, writeAway, appendDigest, withAwayLock } from "./state.mjs";
 import { backstopReason, firstLineReason, hasReplyFirstLine, keepWorkingReason, replyFirstLine } from "./text.mjs";
 import { logError } from "./hook-runner.mjs";
+import { harnessOf, toolHistory } from "./harness.mjs";
 
 const SEEN_CAP = 500;
 const OSC_TEXT_CAP = 200;
 /** Continuations in a row with nothing new, tools or not, after which the agent is let go. */
 export const QUIET_CONTINUATIONS = 3;
+
+/**
+ * Codex: `{ count, lines }` of tool calls in brb's Codex tool log (lib/harness.mjs, recorded by
+ * hooks/codex-tool-log.mjs) from call `from` on, where `lines` is the calls recorded so far;
+ * null when there is no log. Codex's transcript has no tool_use rows to count. A log shorter than
+ * `from` (rotated history pruned during a long hold) counts as calls made, never as idle.
+ */
+export function countCodexCalls(sessionId, from, env = process.env) {
+  const calls = toolHistory("brb", sessionId, { env });
+  if (calls === null) return null;
+  return { count: calls.length < from ? calls.length || 1 : calls.length - from, lines: calls.length };
+}
 
 /** `{ count, lines }` of assistant tool calls (Claude Code `tool_use`, OMP `toolCall`) in the transcript from line `fromLine` on; null when unreadable. */
 export function countToolUses(transcriptPath, fromLine = 0) {
@@ -203,7 +216,9 @@ export function decideStop(input, { env = process.env, now = () => new Date().to
       away.onFire += newFireHere.length;
 
       // 3. Tool-less stops.
-      const counted = countToolUses(input?.transcript_path, prev?.line ?? 0);
+      const counted = harnessOf(env) === "codex"
+        ? countCodexCalls(sessionId, prev?.line ?? 0, env)
+        : countToolUses(input?.transcript_path, prev?.line ?? 0);
       let toolLess;
       let line = prev?.line ?? 0;
       if (counted) {

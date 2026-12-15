@@ -4,6 +4,12 @@ All notable changes to ctx-watch are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The 0.1.0 release is described under
 *Changes in 0.1.0* in [README.md](README.md#changes-in-010).
 
+## [0.5.0] - 2026-12-14
+
+### Changed
+
+- Codex support: consult-history reads a Codex-only tool log; block mode is exit code 2. The README's Codex section lists what is proved on Codex and the gaps Jo accepted.
+
 ## [0.4.5] - 2026-11-21
 
 ### Changed

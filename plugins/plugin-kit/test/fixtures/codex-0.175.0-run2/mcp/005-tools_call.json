@@ -1,0 +1,41 @@
+{
+  "jsonrpc": "2.0",
+  "id": 3,
+  "method": "tools/call",
+  "params": {
+    "_meta": {
+      "callId": "exec-1e4ae689-f437-44cb-a980-d43a8865f2e9",
+      "x-codex-turn-metadata": {
+        "session_id": "01a26348-0bd6-7391-88dc-c19f5ef38a5c",
+        "thread_id": "01a26348-0bd6-7391-88dc-c19f5ef38a5c",
+        "reasoning_effort": "low",
+        "turn_id": "01a26348-0e9a-71f0-8228-96bf6e4e96a8",
+        "model": "gpt-6.2-sol",
+        "thread_source": "user",
+        "turn_trigger": "exec",
+        "sandbox": "seatbelt",
+        "sandbox_mode": "workspace-write",
+        "auto_review_enabled": false,
+        "node_repl_auto_review_required": true,
+        "node_repl_disabled": false,
+        "workspaces": {
+          "<capture>/repo": {
+            "latest_git_commit_hash": "9b8a33b3248385290df7c4699bf19217bfe3baa3",
+            "has_changes": false
+          }
+        },
+        "turn_started_at_unix_ms": 1796961996444,
+        "codex_version": "0.175.0"
+      },
+      "threadId": "01a26348-0bd6-7391-88dc-c19f5ef38a5c",
+      "sessionId": "01a26348-0bd6-7391-88dc-c19f5ef38a5c",
+      "windowId": "01a26348-0bd6-7391-88dc-c19f5ef38a5c:0",
+      "itemId": "ctc_0513f3cda5cda689016b1b76d5935c87d2bfb7013ed0ea517a",
+      "progressToken": "<redacted>"
+    },
+    "name": "probe_echo",
+    "arguments": {
+      "text": "probe-mcp"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+session id: 01a26349-2ab0-7cf3-ba5f-9eccea95fae7
+hook: SessionStart
+hook: SessionStart
+hook: SessionStart
+hook: SessionStart Completed
+hook: SessionStart Completed
+hook: SessionStart Completed
+hook: UserPromptSubmit
+hook: UserPromptSubmit Completed
+hook: PreModelRequest
+hook: PreModelRequest Completed
+hook: PostModelRequest
+hook: PostModelRequest Completed
+hook: Stop
+hook: Stop Blocked
+hook: PreModelRequest
+hook: PreModelRequest Completed
+hook: PostModelRequest
+hook: PostModelRequest Completed
+hook: Stop
+hook: Stop Completed

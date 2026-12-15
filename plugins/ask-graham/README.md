@@ -444,6 +444,31 @@ must not write it; ask-graham depends on no reader. The parser is
 days (`scripts/prune.mjs`, declared in `.claude-plugin/plugin.json` `state`). OMP's handler does
 not write it.
 
+## Codex
+
+Supported on Codex 0.175.0, within the limits below.
+
+Proved live on Codex 0.175.0 (Jo's run, 2026-12-11; results in `plugins/plugin-kit/test/fixtures/codex-0.175.0-part4-live/`):
+
+- the every-idea nudge reaches the model
+- the tool-log recorder writes a line with only ask-graham installed
+- the `ask-graham` skill is listed
+
+Proved offline, against captured Codex payloads:
+
+- the Stop check builds its turn from the tool log and blocks once with exit code 2 (`codex.test.mjs`)
+
+Gaps Jo accepted (2026-12-14):
+
+- **G8:** tool history starts at the first call the hook recorded in a session; history from before it is not available.
+- **G9:** Codex runs a hook only after you trust it in `/hooks`, and again after its file changes.
+
+Codex reads `hooks/hooks.codex.json` (named by `.codex-plugin/plugin.json`): `hooks/hooks.json` plus `hooks/codex-tool-log.mjs` on PostToolUse, UserPromptSubmit and SessionStart, which only Codex runs (declared in `hooks/codex-only-entries.json`).
+
+- **The Stop check's turn:** Codex's transcript has no turn the check can find, so on Codex the turn is built from ask-graham's Codex tool log, `${XDG_STATE_HOME:-~/.local/state}/ask-graham/codex-tools/<session_id>.jsonl`: the turn's recorded prompt opens it and its recorded calls follow. Codex reads a skill with a shell command, so a shell call counts as reading the skill only when its whole command is a plain read of `.../ask-graham/SKILL.md` (`cat`, `head`, `tail` or `sed -n <lines>p` with that one file) and its own recorded result holds the skill's `name: ask-graham` line. A read that failed (a missing file) or printed something else does not count. Text that only might be a read (a comment, an echo, a chain, a pipe, a substitution) is not one, and the check does not block on it. A turn with no recorded prompt has no opener, and the check does not run on it. The folder is 0700 and its files 0600, a line is at most 32 KiB, and files idle for 7 days move to `~/.Trash` at SessionStart (on Linux they stay on disk).
+- **Blocking:** Codex continues a turn only on exit code 2, so the block is exit 2 with the reason on stderr. A fault is a JSON `systemMessage`, exit 0, as before. With no tool log the check does not run and says so.
+- Rarely, when two rotated log files start in the same millisecond, one recent call can drop from the history, so a skill read can be missed and the check passes a turn it would have blocked. Accepted by Jo (2026-12-11).
+
 ## Faults
 
 A Claude Code hook's own fault never blocks a prompt or a stop. Each fault, from either hook,
@@ -590,6 +615,10 @@ whether the structure check should also fire when a task adds a new column to an
 Adds receipted upkeep evidence and risk/exit-path warnings for evaluating recommendations.
 Warnings inform ranking without becoming gates; missing evidence and runtime compatibility stay
 explicitly unknown.
+
+## Changes in 0.9.0
+
+Codex support: the Stop check judges its turn from a Codex-only tool log and blocks with exit code 2. See the Codex section above and [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 

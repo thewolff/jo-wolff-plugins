@@ -29,12 +29,13 @@
 //
 // Contract: JSON on stdin (PreToolUse payload). JSON on stdout, or nothing.
 
-import { realpathSync } from "node:fs";
+import { realpathSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { recordCommand, resolveContext } from "../scripts/lib/context.mjs";
 import { runHook } from "../scripts/lib/hookio.mjs";
 import { hasUnreadableWriteTarget, matchDeny, writeTargets } from "../scripts/lib/matchers.mjs";
 import { normalizePath, readSession, writeCurrent, writeSession } from "../scripts/lib/state.mjs";
+import { filesTouched } from "../lib/harness.mjs";
 
 export const FILE_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 
@@ -48,6 +49,14 @@ export function filePathsOf(toolInput) {
     for (const e of toolInput.edits) if (typeof e?.file_path === "string" && e.file_path !== "") out.push(e.file_path);
   }
   return out;
+}
+
+/** The first receipt path whose lookup failed for a reason other than its absence ("<path>: <code>"), else null. */
+export function receiptReadFault(paths) {
+  for (const p of paths) {
+    try { statSync(p); } catch (e) { if (e.code !== "ENOENT" && e.code !== "ENOTDIR") return `${p}: ${e.code ?? e.message}`; }
+  }
+  return null;
 }
 
 /** Is the normalized path `p` at or under the repository root? */
@@ -99,6 +108,24 @@ export function handle(input, opts = {}) {
   if (FILE_TOOLS.has(tool)) {
     candidates = filePathsOf(toolInput).map((p) => normalizePath(p, ctx.cwd));
     blocked = `${tool} ${candidates[0] ?? "(no file_path)"}`;
+  } else if (tool === "apply_patch") {
+    // Codex (plan U6a): the patch text names every file it adds, updates, moves or deletes
+    // (lib/harness.mjs filesTouched). A patch naming no file is ambiguous: neither counted nor denied.
+    const named = filesTouched(input);
+    if (!named || named.length === 0) return warn(warnings);
+    // A settings file that could not be read leaves the threshold unknown on this path (R28): the
+    // patch is neither counted nor denied, and the fault is reported (AGENTS.md item 6).
+    if (config.faults.length) return warn(warnings);
+    // A receipt that could not be looked up (its folder unreadable) is not a missing receipt
+    // (R28, final cycle): the patch is allowed, uncounted, and the fault is a warning, which the
+    // hook runner writes to errors.log once (scripts/lib/hookio.mjs runHook).
+    const unreadable = receiptReadFault([ctx.receiptPath, ctx.receiptCopy]);
+    if (unreadable) {
+      warnings.push(`could not check for the receipt (${unreadable}); this apply_patch was allowed and not counted`);
+      return warn(warnings);
+    }
+    candidates = named.map((p) => normalizePath(p, ctx.cwd));
+    blocked = `apply_patch ${candidates.join(", ")}`;
   } else if (tool === "Bash") {
     const command = typeof toolInput.command === "string" ? toolInput.command : "";
     // Only shell writes landing inside the repository count or deny; a redirect into the system

@@ -4,6 +4,33 @@ All notable changes to plugin-kit are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases before 0.1.2 are described in
 the README's "Changes in" sections.
 
+## [0.5.0] - 2026-12-14
+
+### Changed
+
+- Codex support: the shape check, the shared Codex module (`lib/harness.mjs`) with its tool log, and the Codex agent generator. The README's Codex section lists what is proved on Codex and the gaps Jo accepted.
+
+### Added
+
+- `lib/codex-shape.mjs`: the Codex shape check, pinned to codex-cli 0.175.0. It reads the hooks
+  file Codex will load for a plugin (`.codex-plugin/plugin.json` `hooks`, else
+  `hooks/hooks.json`) and applies four rules in order: a top-level key other than
+  `description` and `hooks` fails (Codex drops the whole file); an event Codex lacks is a
+  warning and its handlers are not read; for an event Codex has, a handler key outside Codex's
+  command-handler fields fails, `args` and `if` with their own reasons, and so does a field of
+  the wrong type; a Codex-only hooks file that differs from `hooks/hooks.json` other than by
+  dropping the rejected top-level keys fails. From the repository root,
+  `node plugins/plugin-kit/lib/codex-shape.mjs plugins/<name>...` runs it by hand; a plugin folder
+  that does not exist fails. The repository test `scripts/codex-shape.test.mjs` runs it over every plugin.
+
+- `test/codex-capture/`: the by-hand Codex capture (`capture.mjs`, the probe hook `record.mjs`,
+  the MCP echo server `mcp-echo.mjs`). It records what Codex 0.175.0 sends plugin hooks and MCP
+  servers, and what it does with each hook output the plugins emit, into
+  `test/fixtures/codex-0.175.0/`. Never run by `node --test`.
+
+- The `release-gate` agent's version match (check 4) also reads
+  `.codex-plugin/plugin.json` when the plugin has one.
+
 ## 0.4.3 - 2026-11-16
 
 ### Changed

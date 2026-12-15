@@ -4,6 +4,12 @@ All notable changes to the pattern-check plugin are recorded here. The format fo
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Earlier releases are described under
 "Changelog" in [README.md](README.md#changelog).
 
+## 0.5.0 - 2026-12-14
+
+### Changed
+
+- Codex support: `apply_patch` is counted through a Codex-only hook entry. The README's Codex section lists what is proved on Codex and the gaps Jo accepted.
+
 ## 0.4.1 - 2026-11-04
 
 ### Added

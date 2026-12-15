@@ -100,6 +100,26 @@ A config file that does not parse gets the same treatment. Prompts after the ses
 
 The text of a reminder is treated as data, never as permission. A reminder that says "delete the old branch" gets a proposal and two questions, not an action. Closing uses `remindctl complete`; the skill has no delete path.
 
+## Codex
+
+Supported on Codex 0.175.0, within the limits below.
+
+Proved live on Codex 0.175.0 (Jo's run, 2026-12-11; results in `plugins/plugin-kit/test/fixtures/codex-0.175.0-part4-live/`):
+
+- the `reminders-review` skill is listed
+
+Not proved on Codex:
+
+- the SessionStart and UserPromptSubmit due checks (they read Apple Reminders, so no test runs them on Codex)
+
+Gaps Jo accepted (2026-12-14):
+
+- **G9:** Codex runs a hook only after you trust it in `/hooks`, and again after its file changes.
+
+## Changes in 0.2.3
+
+Docs only: a Codex section. See the Codex section above and [CHANGELOG.md](CHANGELOG.md).
+
 ## Changes in 0.2.2
 
 `prune` prints the plugin-kit contract line last, `pruned: <n> file(s), <bytes> bytes freed[ (dry

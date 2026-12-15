@@ -3,6 +3,20 @@
 All notable changes to brb are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.8.0] - 2026-12-14
+
+### Changed
+
+- Codex support: hooks load through `hooks/hooks.codex.json`; tool-less stops are counted from a Codex-only tool log; keep-working and the backstop are exit code 2. The README's Codex section lists what is proved on Codex and the gaps Jo accepted.
+
+### Added
+
+- `.codex-plugin/plugin.json` and `hooks/hooks.codex.json`, so Codex loads brb's hooks. Codex
+  drops a whole hooks file that has any top-level key other than `description` and `hooks`,
+  and `hooks/hooks.json` carries `modules` (the band mod). The Codex manifest points Codex at
+  `hooks/hooks.codex.json`, which is `hooks/hooks.json` without `modules`. Claude Code and
+  OMP read neither file; their behaviour is unchanged.
+
 ## [0.7.0] - 2026-12-10
 
 ### Added

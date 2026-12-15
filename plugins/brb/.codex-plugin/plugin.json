@@ -1,0 +1,6 @@
+{
+  "name": "brb",
+  "version": "0.8.0",
+  "description": "Type brb and walk away: the agent keeps working, its questions wait in a digest, and only an on-fire problem reaches you. Claude Code hides its output meanwhile. Type back to get what was held.",
+  "hooks": "./hooks/hooks.codex.json"
+}

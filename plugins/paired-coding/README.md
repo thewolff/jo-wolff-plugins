@@ -666,6 +666,10 @@ attempts never moved a write outside the boundary. Before this release, a hard l
 boundary pointing at a file outside it let `pair_write` and `pair_edit` overwrite that file; in a
 direct check of the fix, five variants of that attack all left the outside file unchanged.
 
+### Codex: not available (held back)
+
+paired-coding does not pair on Codex. Its gate tells its own `pair_*` tools from any other tool by the MCP server that sent them, and Codex 0.175.0's PreToolUse payload names an MCP tool `mcp__<server>__<tool>` with no server provenance, so a same-named tool from another server could pass as `pair_write`. Rather than weaken that, pairing cannot start on Codex: the hook writes no binding for a Codex-named pair tool, and the server refuses the call as unbound before any verb runs (`hooks/codex.test.mjs`). Codex does carry what the rest would need (each MCP call's `_meta.callId` equals the hook's `tool_use_id`, and only a typed prompt fires UserPromptSubmit), so the tool's provenance is the one missing piece.
+
 ## What this enforces, and what it does not
 
 **The write boundary is enforced; agreement is judged.** The agent decides when you have agreed.
@@ -1153,7 +1157,23 @@ content snapshots, at the next `pair_done`, which then stops the session: the fi
 not prevented. Snapshots cover the worktree only and leave out `.git`, so a write outside the
 worktree, inside an excluded directory, or after the final snapshot is not detected.
 
+## Codex
+
+Not installed in Codex: pairing is held back (G14).
+
+Proved offline, against captured Codex payloads:
+
+- pairing cannot start on Codex: no binding is written for a Codex-named pair tool, and the server refuses the call (`hooks/codex.test.mjs`)
+
+Gaps Jo accepted (2026-12-14):
+
+- **G14:** pairing is not available on Codex (see below).
+
 ## Changes
+
+### 1.7.2
+
+Docs only: a Codex section; pairing is held back from Codex. See the Codex section above and [CHANGELOG.md](CHANGELOG.md).
 
 ### 1.7.1
 

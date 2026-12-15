@@ -3,6 +3,12 @@
 All notable changes to reminders-review are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases before 0.1.1 are not listed.
 
+## [0.2.3] - 2026-12-14
+
+### Changed
+
+- Docs only: a Codex section. The README's Codex section lists what is proved on Codex and the gaps Jo accepted.
+
 ## 0.2.2 - 2026-11-04
 
 ### Changed

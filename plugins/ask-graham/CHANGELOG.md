@@ -4,6 +4,12 @@ All notable changes to the ask-graham plugin are recorded here. The format follo
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Earlier releases are described under
 "Release notes" in [README.md](README.md#release-notes).
 
+## 0.9.0 - 2026-12-14
+
+### Changed
+
+- Codex support: the Stop check judges its turn from a Codex-only tool log and blocks with exit code 2. The README's Codex section lists what is proved on Codex and the gaps Jo accepted.
+
 ## 0.8.3 - 2026-11-16
 
 ### Changed

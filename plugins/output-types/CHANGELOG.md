@@ -3,6 +3,12 @@
 All notable changes to output-types are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.5.0] - 2026-12-14
+
+### Changed
+
+- Codex support: the Stop check reads tool calls from a Codex-only tool log, recorded by `hooks/codex-tool-log.mjs`. The README's Codex section lists what is proved on Codex and the gaps Jo accepted.
+
 ## 0.4.0 - 2026-12-14
 
 ### Added

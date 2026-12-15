@@ -30,7 +30,8 @@ import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { runHook, invokedDirectly, logError } from "../lib/hook-runner.mjs";
 import { stateDir } from "../lib/state.mjs";
-import { CHECK, readMode, consumeResumeMarker, readTranscript, finalText, finding, wayOut } from "../lib/consult-history.mjs";
+import { CHECK, readMode, consumeResumeMarker, readTranscript, finalText, finding, wayOut, codexEntries } from "../lib/consult-history.mjs";
+import { codexRunOptions, harnessOf, toolLogIncomplete } from "../lib/harness.mjs";
 
 const HOOK = "Stop";
 const PLUGIN = "ctx-watch";
@@ -58,9 +59,20 @@ export function handle(input, { env = process.env, now = Date.now, dir = stateDi
   if (marker.error) logError(PLUGIN, HOOK, `resume marker for ${sessionId} not removed (${marker.error.message}); it will be read again on the next Stop`, env);
   if (mode === "off") return null;
   const transcriptPath = typeof input.transcript_path === "string" ? input.transcript_path : "";
-  const entries = transcriptPath ? readTranscript(transcriptPath) : [];
-  if (!entries.length) {
-    if (marker.at !== null) logError(PLUGIN, HOOK, `${CHECK}: no transcript to scan (${transcriptPath || "no transcript_path"}); the resume of ${sessionId} was not checked`, env);
+  // Codex: the entries come from ctx-watch's Codex tool log, never Codex's transcript. A log that
+  // exists but holds nothing yet is an empty history and is judged; no log means recording failed
+  // (every Codex turn records its prompt) and takes the no-transcript path below.
+  const codex = harnessOf(env) === "codex";
+  const logged = codex && sessionId ? codexEntries(sessionId, env) : null;
+  const entries = codex ? logged ?? [] : transcriptPath ? readTranscript(transcriptPath) : [];
+  // A recorder write that failed means the log may lack a search this turn made: not judged (R25).
+  if (codex && logged !== null && toolLogIncomplete(PLUGIN, sessionId, env)) {
+    logError(PLUGIN, HOOK, `${CHECK}: the Codex tool log for ${sessionId} is incomplete (a recorder write failed), so this stop was not judged`, env);
+    return null;
+  }
+  if (codex ? logged === null : !entries.length) {
+    const what = codex ? `no Codex tool log for ${sessionId ?? "this session"}` : transcriptPath || "no transcript_path";
+    if (marker.at !== null) logError(PLUGIN, HOOK, `${CHECK}: no transcript to scan (${what}); the resume of ${sessionId} was not checked`, env);
     return null;
   }
   const text = finalText(input, entries);
@@ -75,4 +87,4 @@ export function handle(input, { env = process.env, now = Date.now, dir = stateDi
   };
 }
 
-if (invokedDirectly(import.meta.url)) runHook(HOOK, import.meta.url, { plugin: PLUGIN, quiet: false });
+if (invokedDirectly(import.meta.url)) runHook(HOOK, import.meta.url, { plugin: PLUGIN, quiet: false, ...codexRunOptions(HOOK) });

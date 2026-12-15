@@ -1,0 +1,9 @@
+session id: 01a26349-1fac-78c0-a9a5-f2e82913fc2a
+hook: SessionStart
+hook: SessionStart
+hook: SessionStart
+hook: SessionStart Completed
+hook: SessionStart Completed
+hook: SessionStart Completed
+hook: UserPromptSubmit
+hook: UserPromptSubmit Blocked

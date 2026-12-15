@@ -722,6 +722,36 @@ not remake. `ctx-upgrade-status.txt` is the 2026-11-11 `ctx upgrade status --for
 (state `dry_run`, after the release); the tests derive `quiescing` and `applying` from it,
 since no capture of a live upgrade exists that did not break a real install.
 
+## Codex
+
+Supported on Codex 0.175.0, within the limits below.
+
+Proved live on Codex 0.175.0 (Jo's run, 2026-12-11; results in `plugins/plugin-kit/test/fixtures/codex-0.175.0-part4-live/`):
+
+- the tool-log recorder writes a line with only ctx-watch installed
+- the `ctx-watch` and `repair` skills are listed
+
+Proved offline, against captured Codex payloads:
+
+- consult-history reads the tool log and gives the same verdict as on Claude Code, case by case; block mode is exit code 2 (`test/codex.test.mjs`)
+
+Not proved on Codex:
+
+- the SessionStart daemon check on Codex
+
+Gaps Jo accepted (2026-12-14):
+
+- **G2:** no mid-session ctx repair after a failed `ctx` call: Codex has no PostToolUseFailure event.
+- **G9:** Codex runs a hook only after you trust it in `/hooks`, and again after its file changes.
+
+Known limits:
+
+- Rarely, when two rotated tool-log files start in the same millisecond, one recent call can drop from the tool log.
+
+## Changes in 0.5.0
+
+Codex support: consult-history reads a Codex-only tool log; block mode is exit code 2. See the Codex section above and [CHANGELOG.md](CHANGELOG.md).
+
 ## Changes in 0.4.5
 
 - **An unresponsive daemon pops up on the third tick, not the second.** A failing tick whose

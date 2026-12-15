@@ -276,11 +276,49 @@ itself when that log cannot be written. The Stop check's own faults go to the sa
 `<iso> Stop <reason>`, with a `output-types Stop failed open: …` line to you; a judge it could not
 use goes to `skipped.log` beside it.
 
+## The Codex tool log
+
+Codex only. `hooks/codex-tool-log.mjs` is registered in `hooks/hooks.codex.json`, which only Codex reads (`.codex-plugin/plugin.json`); Claude Code never runs it. It records each completed tool call (PostToolUse) to `${XDG_STATE_HOME:-~/.local/state}/output-types/codex-tools/<session_id>.jsonl`, through `lib/harness.mjs`, for the Codex Stop checks to read in place of a transcript.
+
+- **Fail-open:** a write fault, stdin that is not JSON, or no answer at the deadline is one line in `errors.log` and exit 0 with nothing on stdout.
+- **Permissions:** the `codex-tools` folder is 0700 and its files 0600, whatever the umask.
+- **Disk bound:** every log line is at most 32 KiB serialized (JSON in UTF-8, every field). Ids and names over 256 characters become their first 200 characters plus a 32-character SHA-256 prefix, so distinct ids stay distinct, and the response, input or prompt is shortened until the line fits, marked `truncated`. A file is rotated once it reaches 1 MiB, and at least one more MiB of rotated history is kept. Writers decide on their own whether the file is full, so concurrent writers can pass the cap by at most 32 KiB each.
+- **Cleanup:** at SessionStart, log files not written for more than 7 days move to `~/.Trash`. **Known limit:** on Linux, where the Trash is `${XDG_DATA_HOME:-~/.local/share}/Trash` and `~/.Trash` does not exist, nothing is moved, so expired logs stay on disk.
+- **The Stop check on Codex:** the zero-label rule counts this turn's calls (by `turn_id`) from this log, and the judge's evidence for a statement that names a command or URL is the logged call's response. Codex's transcript is never read for tool calls. SubagentStop on Codex is unverified: no capture has a subagent's calls.
+- Rarely, when two rotated log files start in the same millisecond, one recent tool call can drop from the history. The worst case is missing evidence for a labelled claim. Accepted by Jo (2026-12-11); the skipped KNOWN LIMIT test in `plugins/plugin-kit/test/harness.test.mjs` reproduces it.
+
 ## Developing output-types
 
 The tests run with `node --test` from inside `plugins/output-types/`. `lib/judge.mjs` and
 `lib/hook-runner.mjs` are plugin-kit's, copied byte for byte; change them there and copy again
 (the kit's `test/judge.test.mjs` and this plugin's `test/manifest.test.mjs` both fail on drift).
+
+## Codex
+
+Supported on Codex 0.175.0, within the limits below.
+
+Proved live on Codex 0.175.0 (Jo's run, 2026-12-11; results in `plugins/plugin-kit/test/fixtures/codex-0.175.0-part4-live/`):
+
+- the SessionStart rules reach the model
+- the tool-log recorder writes a line with only output-types installed
+- the `output-types` skill is listed
+
+Proved offline, against captured Codex payloads:
+
+- the Stop check's zero-label rule and the judge's evidence read Codex tool calls from the tool log (`test/codex.test.mjs`)
+
+Gaps Jo accepted (2026-12-14):
+
+- **G8:** tool history starts at the first call the hook recorded in a session; history from before it is not available.
+- **G9:** Codex runs a hook only after you trust it in `/hooks`, and again after its file changes.
+
+Known limits:
+
+- Rarely, when two rotated tool-log files start in the same millisecond, one recent call can drop from the tool log.
+
+## Changes in 0.5.0
+
+Codex support: the Stop check reads tool calls from a Codex-only tool log, recorded by `hooks/codex-tool-log.mjs`. See the Codex section above and [CHANGELOG.md](CHANGELOG.md).
 
 ## Changes in 0.4.0
 

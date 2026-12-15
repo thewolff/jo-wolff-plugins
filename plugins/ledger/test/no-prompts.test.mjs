@@ -64,9 +64,11 @@ test("every agent-side write goes through the one CLI path; hooks.json names onl
   const hooks = JSON.parse(readFileSync(join(PLUGIN_ROOT, "hooks", "hooks.json"), "utf8")).hooks;
   const scripts = new Set();
   for (const groups of Object.values(hooks)) for (const g of groups) for (const h of g.hooks) {
-    assert.equal(h.command, "node", "exec form: node with args");
-    assert.equal(h.args.length, 1);
-    scripts.add(h.args[0].replace("${CLAUDE_PLUGIN_ROOT}/", ""));
+    // One command string, no `args`: Codex's command handler has no `args` field and would run bare `node`.
+    assert.equal(h.args, undefined, "single command string, no args");
+    const m = /^node "\$\{CLAUDE_PLUGIN_ROOT\}\/(hooks\/[a-z-]+\.mjs)"$/.exec(h.command);
+    assert.ok(m, `command is node "\${CLAUDE_PLUGIN_ROOT}/hooks/<script>.mjs": ${h.command}`);
+    scripts.add(m[1]);
   }
   assert.deepEqual([...scripts].sort(), ["hooks/post-tool-use.mjs", "hooks/pre-tool-use.mjs", "hooks/session-end.mjs", "hooks/session-start.mjs", "hooks/stop.mjs", "hooks/user-prompt.mjs"]);
   const cliFiles = readdirSync(join(PLUGIN_ROOT, "scripts"));

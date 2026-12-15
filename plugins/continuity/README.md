@@ -479,6 +479,15 @@ Not carried over:
   on and read the seat name from the environment. This extension runs in every OMP session the
   plugin is installed in.
 
+## Under Codex
+
+Codex reads `hooks/hooks.json` as Claude Code does.
+
+- **Stop:** Codex continues a turn only on exit code 2, so the handoff ask is exit 2 with the reason on stderr. `stop_hook_active` still means it is not asked again.
+- **PreCompact:** Codex takes only JSON there (`continue`, `stopReason`, `suppressOutput`, `systemMessage`), so the summary instructions are not sent. As under OMP, the hook answers with a `systemMessage` notice or nothing. The snapshot is still written.
+- **After compaction:** Codex starts the next window with a `compact`-source SessionStart, and the snapshot is restored there as on Claude Code.
+- **Not read on Codex:** the snapshot's prompts and edited paths come from Claude Code's transcript format, so a Codex snapshot has none. Its git state, handoffs and durable notes are still there.
+
 ## Ported from newdle 0.2.175
 
 Source paths are under the installed plugin `~/.claude/plugins/cache/contextpress/newdle/0.2.175/`.
@@ -497,6 +506,32 @@ the number is known.
 The strings `shipyard`, `linear`, `.projects`, `newdle-hooks`, `/Users/<name>/` and `ENG-<n>`
 appear in nothing the plugin runs or loads; `test/port.test.mjs` scans every file except this
 one, `CHANGELOG.md` and itself.
+
+## Codex
+
+Supported on Codex 0.175.0, within the limits below.
+
+Proved live on Codex 0.175.0 (Jo's run, 2026-12-11; results in `plugins/plugin-kit/test/fixtures/codex-0.175.0-part4-live/`):
+
+- after a Codex compaction the snapshot is restored
+- the `handoff` skill is listed
+
+Proved offline, against captured Codex payloads:
+
+- the handoff ask is exit code 2; PreCompact answers with a notice or nothing (`test/codex.test.mjs`)
+
+Not proved on Codex:
+
+- prompts and edited paths in a Codex snapshot (its reader is Claude Code's transcript format, so they are empty)
+- the context-pressure estimate on a Codex rollout
+
+Gaps Jo accepted (2026-12-14):
+
+- **G9:** Codex runs a hook only after you trust it in `/hooks`, and again after its file changes.
+
+## Changes in 0.5.0
+
+Codex support: the Stop ask is exit code 2; PreCompact answers with a notice; the snapshot is restored after a Codex compaction. See the Codex section above and [CHANGELOG.md](CHANGELOG.md).
 
 ## Changes in 0.4.0
 

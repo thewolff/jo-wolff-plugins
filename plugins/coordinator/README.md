@@ -108,6 +108,24 @@ cd plugins/coordinator && bash e2e/live-run.sh --no-live
 `lib/hook-runner.mjs` and `lib/live-run.mjs` are byte copies of plugin-kit's; copy them again
 rather than editing them here.
 
+## Codex
+
+Supported on Codex 0.175.0, within the limits below.
+
+Proved live on Codex 0.175.0 (Jo's run, 2026-12-11; results in `plugins/plugin-kit/test/fixtures/codex-0.175.0-part4-live/`):
+
+- the UserPromptSubmit clock line reaches the model
+- the `coordinator` skill is listed
+
+Gaps Jo accepted (2026-12-14):
+
+- **G1:** no model-switch nudge on Codex: Codex has no PostModelSwitch event.
+- **G9:** Codex runs a hook only after you trust it in `/hooks`, and again after its file changes.
+
+## Changes in 0.2.2
+
+Docs only: a Codex section. See the Codex section above and [CHANGELOG.md](CHANGELOG.md).
+
 ## Changes in 0.2.1
 
 Docs only. The model notice is described as the code has it since 0.2.0: it reads `effort.level`

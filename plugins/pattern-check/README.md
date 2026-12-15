@@ -242,6 +242,22 @@ ask-graham's verdict step runs this check before `start now` or `later` on any a
 minutes, so a build decision carries the table of what already exists. The two plugins are
 independent: either installs without the other.
 
+## Codex
+
+Supported on Codex 0.175.0, within the limits below.
+
+Proved live on Codex 0.175.0 (Jo's run, 2026-12-11; results in `plugins/plugin-kit/test/fixtures/codex-0.175.0-part4-live/`):
+
+- the `pattern-check` skill is listed
+
+Proved offline, against captured Codex payloads:
+
+- an `apply_patch` counts every file it names, as an Edit and Write pair does; an unreadable settings file or receipt folder allows the patch and reports it (`hooks/pattern-check-pretooluse.test.mjs`)
+
+Gaps Jo accepted (2026-12-14):
+
+- **G9:** Codex runs a hook only after you trust it in `/hooks`, and again after its file changes.
+
 ## Tests
 
 ```sh
@@ -272,6 +288,10 @@ Four layers, all in that one command; every spawned process has a 5 s timeout, s
 A live headless run (`claude -p --plugin-dir`) is not part of the suite; it costs a model call.
 
 ## Changelog
+
+### 0.5.0
+
+Codex support: `apply_patch` is counted through a Codex-only hook entry. See the Codex section above and [CHANGELOG.md](CHANGELOG.md).
 
 ### 0.4.1
 

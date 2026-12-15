@@ -1,0 +1,6 @@
+{
+  "name": "ask-graham",
+  "version": "0.9.0",
+  "description": "Decide whether a new idea is worth building, with one engineer's stated judgment and one verdict. Runs on /ask-graham or \"should we build X?\", and on every new idea if you opt in.",
+  "hooks": "./hooks/hooks.codex.json"
+}
