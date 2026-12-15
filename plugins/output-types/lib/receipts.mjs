@@ -244,9 +244,9 @@ function fencesIn(text) {
  */
 function commandOn(line) {
   const bare = DOLLAR_LEAD.exec(line);
-  if (bare) return { end: bare[0].length, bare: true };
+  if (bare) return { start: bare[0].length - 3, end: bare[0].length, bare: true };
   for (const m of line.matchAll(CODE_SPAN)) {
-    if (/^\$ \S/.test(m[1]) || /\S[ \t]+\S/.test(m[1])) return { end: m.index + m[0].length, bare: false };
+    if (/^\$ \S/.test(m[1]) || /\S[ \t]+\S/.test(m[1])) return { start: m.index, end: m.index + m[0].length, bare: false };
   }
   return null;
 }
@@ -267,6 +267,13 @@ function ownSentence(masked) {
   return stop < 0 ? masked : masked.slice(0, stop);
 }
 
+/** `masked` after its last sentence end: the part of the command's own sentence that comes before it. */
+function sentenceTail(masked) {
+  let start = 0;
+  for (const m of masked.matchAll(/[.!?](?=\s)/g)) start = m.index + 1;
+  return masked.slice(start);
+}
+
 /** True when `re` matches the command's sentence `rest` with no modal or expectation word before the match. */
 function observed(rest, re) {
   const m = re.exec(rest);
@@ -281,11 +288,15 @@ function observed(rest, re) {
  * in the command's sentence; or a next line whose `Output:` or `Result:` value opens with quoted
  * output or a (signed) number; or output as a bulleted list (`- x`, `* x`) on the next line, after
  * an output word and a closing colon in the command's sentence or after a bare `Output:`/`Result:` line.
- * An output word with unquoted output is not enough, and none of these counts after a modal or an
- * expectation (MODAL) or in a sentence that attributes it (ATTRIBUTED). Everything on the command's line is read with
- * code spans and quoted strings masked (maskQuoted) and cut at the sentence end, so a word inside
- * quoted text or in a later sentence never counts. A bare `$ cmd` line is the command to its end:
- * its own arguments are never read as a result, so only an arrow or the next line can give its output.
+ * An output word with unquoted output is not enough. Everything on the command's line is read with
+ * code spans and quoted strings masked (maskQuoted) and cut to the command's own sentence, so a word
+ * inside quoted text or in another sentence never counts. One guard covers every branch: the
+ * command's sentence is a description, not a result, when it has a modal or an expectation (MODAL)
+ * or an attribution (ATTRIBUTED) before the command, an attribution after it, or, for output on the
+ * same line, a modal before that output; for output on the next line, a modal anywhere after the
+ * command ("`npm test` should return:" then "Output: `ok`"). A bare `$ cmd` line is the command to
+ * its end: its own arguments are never read as a result or as a modal, so only an arrow outside
+ * quotes or the next line can give its output.
  */
 function commandPair(text) {
   const lines = text.split("\n");
@@ -293,19 +304,22 @@ function commandPair(text) {
     const cmd = commandOn(lines[i]);
     if (!cmd) continue;
     const next = i + 1 < lines.length ? lines[i + 1] : null;
+    const before = sentenceTail(maskQuoted(lines[i].slice(0, cmd.start)));
+    if (MODAL.test(before) || ATTRIBUTED.test(before)) continue;
+    const masked = cmd.bare ? "" : maskQuoted(lines[i].slice(cmd.end));
+    const rest = ownSentence(masked);
+    if (ATTRIBUTED.test(rest)) continue;
     if (cmd.bare) {
       if (ARROW.test(maskQuoted(lines[i].slice(cmd.end)))) return true;
     } else {
-      const masked = maskQuoted(lines[i].slice(cmd.end));
-      const rest = ownSentence(masked);
-      const said = ATTRIBUTED.test(rest) ? () => false : (re) => observed(rest, re);
-      if (said(ARROW) || said(LATER_OUTPUT) || said(NO_OUTPUT)) return true;
-      // Output as a bulleted list: an output word and a closing colon ending the command's line, in
-      // its own sentence, then a list item on the very next line.
-      if (next !== null && rest === masked && said(LIST_OUTPUT_LEAD) && LIST_ITEM.test(next)) return true;
+      if ([ARROW, LATER_OUTPUT, NO_OUTPUT].some((re) => observed(rest, re))) return true;
     }
-    if (next !== null && (ARROW_LINE.test(next) || OUTPUT_LINE.test(next))) return true;
-    // Or a bare `Output:`/`Result:` line after the command, then the list.
+    // Output on the next line: nothing in the command's sentence may make it an expectation.
+    if (MODAL.test(rest) || next === null) continue;
+    if (ARROW_LINE.test(next) || OUTPUT_LINE.test(next)) return true;
+    // A bulleted list on the next line, after an output word and a closing colon ending the
+    // command's line in its own sentence, or after a bare `Output:`/`Result:` line.
+    if (!cmd.bare && rest === masked && LIST_OUTPUT_LEAD.test(rest) && LIST_ITEM.test(next)) return true;
     if (i + 2 < lines.length && OUTPUT_LIST_LINE.test(next) && LIST_ITEM.test(lines[i + 2])) return true;
   }
   return false;

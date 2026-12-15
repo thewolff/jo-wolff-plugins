@@ -291,6 +291,14 @@ const ADVERSARIAL = [
   ["Command: `npm test`\nResult: not captured; see `step 2`", "a code span later in prose on the Result: line"],
   ["`npm test` reads the config:\n- item", "reads is not an output word on the command's line"],
   ["`npm test` mentions output: `x`", "the noun output is not an output word on the command's line"],
+  ["Command: `npm test` should return:\nOutput: `ok`", "expected output, quoted, on the next line"],
+  ["Command: `npm test` should return:\nResult: 46", "expected output, a number, on the next line"],
+  ["Command: `npm test` should return:\nOutput:\n- ok", "expected output as bullets after a bare Output: line"],
+  ["`npm test` should print these lines:\n- ok", "expected output as bullets after the command's own colon"],
+  ["Command: `npm test` should return:\n→ `ok`", "expected output after an arrow on the next line"],
+  ["`npm test` returns, according to `README.md`:\nOutput: `ok`", "attributed output on the next line"],
+  ["It should be that `npm test` printed `ok`.", "a modal before the command"],
+  ["According to the docs `npm test` printed `ok`.", "an attribution before the command"],
 ];
 
 test("CLAIM adversarial table: an output word in a span, in the command, in a quote or in a later sentence is not a result", () => {
@@ -322,6 +330,8 @@ test("CLAIM: signed numbers open an Output: or Result: value, and runs of spaces
   assert.equal(claim("`npm test`: no output."), null, "no output opening the command's sentence");
   assert.equal(claim("`npm test` printed `ok`, so the build will pass."), null, "a modal after the result does not undo it");
   assert.equal(claim("$ git status --porcelain\n→ (nothing)"), null, "a bare $ command's output on the next line");
+  assert.equal(claim("$ npm test\nOutput: `ok`"), null, "a bare $ command, then an Output: line");
+  assert.equal(claim("The docs were wrong. `npm test` printed `ok`."), null, "a sentence before the command's own sentence is not read");
 });
 
 test("hasFileLine: true for /abs/path:N and for line N of /abs/path; false for a relative path", () => {
