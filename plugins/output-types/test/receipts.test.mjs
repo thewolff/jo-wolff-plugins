@@ -289,6 +289,8 @@ const ADVERSARIAL = [
   ["Command: `npm test`\nOutput: unavailable after 3 retries", "a digit inside prose on the Output: line"],
   ["Command: `npm test`\nResult: not captured; see step 2", "a digit inside prose on the Result: line"],
   ["Command: `npm test`\nResult: not captured; see `step 2`", "a code span later in prose on the Result: line"],
+  ["`npm test` reads the config:\n- item", "reads is not an output word on the command's line"],
+  ["`npm test` mentions output: `x`", "the noun output is not an output word on the command's line"],
 ];
 
 test("CLAIM adversarial table: an output word in a span, in the command, in a quote or in a later sentence is not a result", () => {

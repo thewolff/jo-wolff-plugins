@@ -685,11 +685,13 @@ const OUTPUT_MARK = new RegExp(OUTPUT_WORDS, "i");
  */
 const LIST_JOIN = /^\s*,?\s*(?:(?:and|or|plus|with)\s+)?$/i;
 /**
- * commandPair only: the output words above plus four seen in real receipts ("ends with `x`",
- * "has `x`", "finished with no conflicts … `x`", "answered `x`"). Kept out of OUTPUT_WORDS so the
- * command reading in commandsIn is unchanged.
+ * commandPair only: the output words above, less "reads" and the noun "output" (which a sentence
+ * uses to describe a command, not report it: "`npm test` reads the config:", "mentions output:
+ * `x`"), plus three seen in real receipts ("ends with `x`", "finished with no conflicts … `x`",
+ * "answered `x`"; "has" is in LATER_OUTPUT, right before its output). OUTPUT_WORDS itself is
+ * unchanged, so the command reading in commandCandidates is too.
  */
-const PAIR_OUTPUT_WORDS = String.raw`${OUTPUT_WORDS}|\b(?:ends[ \t]+with|finished[ \t]+with|answered)\b`;
+const PAIR_OUTPUT_WORDS = String.raw`→|->|=>|\b(?:printed|prints|returned|returns|gave|gives|shows|showed|outputs|says|said|listed|lists|reported|reports|exited[ \t]+with|exits[ \t]+with|ends[ \t]+with|finished[ \t]+with|answered)\b`;
 /** Quoted output: a code span, or a non-empty double-quoted string (straight or curly quotes). */
 const OUTPUT_ITEM = String.raw`(?:\x60[^\x60\n]+\x60|"[^"\n]+"|“[^”\n]+”)`;
 /**
