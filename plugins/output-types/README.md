@@ -81,11 +81,19 @@ line, or a blank line, except that a fence after a blank line (a command and its
 usual receipt) belongs to the statement, blank lines inside the fence included.
 
 **The mechanical stage** is deterministic and runs every turn. A `**CLAIM**` needs an absolute
-`/`-rooted `file:line` (or `file:line-line`; a relative or `~/` path is not one), or a command and
-what it gave: a fence holding the command and what it printed (or a fenced command plus a result
-phrase such as `exit 0`), or a command with `→ output` after it on the same line or opening the
-next, where the command is a bare `$ cmd` at the line start or inline code that opens with `$ `
-or has a space in it (`` `npm test` → exit 0, 12 passing ``). A symbol in code is not a command:
+`/`-rooted `file:line` (or `file:line-line`, or "line N of /abs/path" / "lines N-M of /abs/path",
+the path optionally in backticks; a relative or `~/` path is not one, and a bare path with no line
+is not one), or a command and what it gave: a fence holding the command and what it printed (or a
+fenced command plus a result phrase such as `exit 0`), or a command with `→ output` after it on
+the same line or opening the next, where the command is a bare `$ cmd` at the line start or inline
+code that opens with `$ ` or has a space in it (`` `npm test` → exit 0, 12 passing ``). After the
+command, these also count: an output word later on its line (printed, returned, shows, has, ends
+with, finished with, answered, …) with the output quoted in code or in double quotes after it,
+words allowed between ("printed the same hash, `682f...`"); "printed nothing", "no output",
+"exited N" or "exit code N" on its line; a next line opening `Output:` or `Result:` that carries
+quoted output or a number; or a `-` or `*` bulleted list on the next line, after an output word
+and a closing colon on the command's line or after a bare `Output:` or `Result:` line. A command
+described in words, "printed 0 lines", and a list of paths only are not receipts. A symbol in code is not a command:
 "`` `resolveJudgeCommand` returns null ``" and "`` `handle()` -> null ``" warn. A `**CITE**` needs
 an `http(s)://` URL, or the words test/tested/ran/run with a command in code. A statement with
 neither is named by line in one `systemMessage`, shown to you:
