@@ -40,7 +40,14 @@ import {
   withAwayLock,
   writeAway,
   writeChecklist,
+  bandOwnerIds,
+  parseAway,
+  pinConflict,
+  writeAway as writeAwayRecord,
 } from "../lib/state.mjs";
+import { endHold } from "../lib/back.mjs";
+import { hold } from "../scripts/brb.mjs";
+import { ROOM_A, ROOM_B, box as hookBox, promptInput, row, runHook, stopInput } from "./helpers.mjs";
 
 function box() {
   const root = mkdtempSync(join(tmpdir(), "brb-state-"));
@@ -303,6 +310,120 @@ test("nextHold under the session lock: eight processes asking at once each get a
     const got = await Promise.all(Array.from({ length: 8 }, run));
     assert.deepEqual([...got].sort((x, y) => x - y), [1, 2, 3, 4, 5, 6, 7, 8]);
     assert.equal(withAwayLock("s1", b.env, () => nextHold("s1", b.env)), 9);
+  } finally {
+    b.release();
+  }
+});
+
+test("bandOwnerIds: [] with no file, a file that does not parse, or a key that is not an array; non-empty strings only; loadConfig ignores the key", () => {
+  const b = box();
+  try {
+    assert.deepEqual(bandOwnerIds(b.env), []);
+    mkdirSync(join(b.env.XDG_CONFIG_HOME, "brb"), { recursive: true });
+    for (const raw of ["nope", "[1]", "null", JSON.stringify({ bandOwnerIds: "x" }), JSON.stringify({ bandOwnerIds: { a: 1 } }), JSON.stringify({ hideRows: "off" })]) {
+      writeFileSync(configPath(b.env), raw);
+      assert.deepEqual(bandOwnerIds(b.env), [], raw);
+    }
+    writeFileSync(configPath(b.env), JSON.stringify({ bandOwnerIds: ["a", "", 3, null, "b"], onFireCap: 5 }));
+    assert.deepEqual(bandOwnerIds(b.env), ["a", "b"]);
+    assert.deepEqual(loadConfig(b.env), { onFireCap: 5, idleStops: 2 }, "other keys as before");
+  } finally {
+    b.release();
+  }
+});
+
+test("pinConflict: a null pin never conflicts; the hold's pin is checked before the list's", () => {
+  assert.equal(pinConflict(null, null, "A"), null);
+  assert.equal(pinConflict({ room: "A" }, null, "A"), null);
+  assert.deepEqual(pinConflict({ room: "A" }, null, "B"), { pinned: "A", which: "hold" });
+  assert.deepEqual(pinConflict(null, { room: "A" }, null), { pinned: "A", which: "list" });
+  assert.deepEqual(pinConflict({ room: null }, { room: "A" }, "B"), { pinned: "A", which: "list" });
+  assert.deepEqual(pinConflict({}, { room: "A" }, "B"), { pinned: "A", which: "list" });
+  assert.deepEqual(pinConflict({ room: "A" }, { room: "C" }, "B"), { pinned: "A", which: "hold" });
+  assert.equal(pinConflict({ room: "A" }, { room: "A" }, "A"), null);
+});
+
+test("the room pin: only a usable id is kept; a typed record has no room key; a corrupt pin reads as unpinned", () => {
+  assert.equal(freshAway({ since: "t" }).room, undefined);
+  assert.equal("room" in freshAway({ since: "t" }), false, "a typed hold writes 0.6.1's bytes");
+  assert.equal(freshAway({ since: "t", room: ROOM_A }).room, ROOM_A);
+  assert.equal(freshAway({ since: "t", room: "x y" }).room, undefined);
+  assert.equal(parseAway(JSON.stringify({ since: "t", room: ROOM_A })).room, ROOM_A);
+  assert.equal(parseAway(JSON.stringify({ since: "t", room: "x y" })).room, undefined, "a corrupt pin reads as unpinned");
+  assert.equal(parseAway(JSON.stringify({ since: "t", room: 7 })).room, undefined);
+  assert.equal(freshChecklist({ room: ROOM_A }).room, ROOM_A);
+  assert.equal("room" in freshChecklist({}), false);
+  assert.equal(parseChecklist(JSON.stringify({ items: [], room: ROOM_A })).room, ROOM_A);
+  assert.equal(parseChecklist(JSON.stringify({ items: [], room: "x`y" })).room, undefined);
+});
+
+test("mergeChecklist: the open list's pin wins; else the new hold's; neither pinned writes no room", () => {
+  const open = freshChecklist({ at: "T1", hold: 1, items: ["a"] });
+  const fresh = freshChecklist({ at: "T2", hold: 2, items: ["b"], room: ROOM_B });
+  assert.equal(mergeChecklist({ ...open, room: ROOM_A }, fresh).room, ROOM_A);
+  assert.equal(mergeChecklist(open, fresh).room, ROOM_B);
+  assert.equal("room" in mergeChecklist(open, freshChecklist({ hold: 2, items: ["b"] })), false);
+  assert.equal(mergeChecklist(null, fresh).room, ROOM_B, "nothing open: fresh as is");
+});
+
+test("the room survives every read-modify-write of away.json: the new-turn reset, a Stop write, the hold command", () => {
+  const b = hookBox();
+  try {
+    writeAwayRecord("s1", { ...freshAway({ since: new Date().toISOString(), hold: 1, room: ROOM_A }), backstopped: true }, b.env);
+    const awayFile = join(b.stateDir("s1"), "away.json");
+    // The new-turn reset rewrites away.json (backstopped was set).
+    runHook(b, "user-prompt-submit", promptInput(b, "carry on"));
+    assert.equal(JSON.parse(readFileSync(awayFile, "utf8")).backstopped, false, "newTurn wrote");
+    assert.equal(readAway("s1", b.env).room, ROOM_A, "after newTurn");
+    // A Stop write: a reply with a Needs-you section is held and the record rewritten.
+    b.writeTranscript([row.user(), row.tool("Bash")]);
+    runHook(b, "stop", stopInput(b, { last_assistant_message: "Wired the cache.\n\n## Needs you\n- Pick Redis or in-process for the cache" }));
+    assert.equal(readAway("s1", b.env).held, 1, "the Stop hook wrote");
+    assert.equal(readAway("s1", b.env).room, ROOM_A, "after a Stop write");
+    hold("s1", "Approve the schema change", { env: b.env });
+    assert.equal(readAway("s1", b.env).held, 2, "the hold command wrote");
+    assert.equal(readAway("s1", b.env).room, ROOM_A, "after the hold command");
+  } finally {
+    b.release();
+  }
+});
+
+test("endHold: the list takes the open list's pin, else the hold's, on the fresh, merged, retry and hold-only paths", () => {
+  const b = hookBox();
+  const start = (room, items = []) => {
+    writeAwayRecord("s1", freshAway({ since: new Date().toISOString(), hold: nextHold("s1", b.env), room }), b.env);
+    for (const t of items) hold("s1", t, { env: b.env });
+  };
+  try {
+    start(ROOM_A, ["one"]);
+    assert.equal(endHold("s1", b.env).checklist.room, ROOM_A, "fresh: the hold's pin");
+    start(null, ["two"]);
+    assert.equal(endHold("s1", b.env).checklist.room, ROOM_A, "merged into a pinned list: the list keeps its pin");
+    clearChecklist("s1", b.env);
+    start(null, ["three"]);
+    assert.equal("room" in endHold("s1", b.env).checklist, false, "typed hold, nothing open: unpinned");
+    start(ROOM_B, ["four"]);
+    assert.equal(endHold("s1", b.env).checklist.room, ROOM_B, "an unpinned open list takes the hold's pin");
+    // The hold-only path: a hold that held nothing moves an unpinned list's number on and pins it.
+    writeChecklist("s1", { ...readChecklist("s1", b.env), room: undefined }, b.env);
+    assert.equal(readChecklist("s1", b.env).room, undefined);
+    start(ROOM_A);
+    const empty = endHold("s1", b.env).checklist;
+    assert.equal(empty.items.length, 2);
+    assert.equal(empty.room, ROOM_A, "hold-only path");
+    // The retry path: the archive step failed after the rows were written, so the retry takes the `again` branch.
+    clearChecklist("s1", b.env);
+    start(ROOM_B, ["five"]);
+    const archive = join(b.stateDir("s1"), "archive");
+    rmSync(archive, { recursive: true, force: true });
+    writeFileSync(archive, "not a directory");
+    assert.throws(() => endHold("s1", b.env));
+    assert.equal(readChecklist("s1", b.env).room, ROOM_B, "rows written with the hold's pin before the archive step failed");
+    hold("s1", "six", { env: b.env });
+    rmSync(archive, { force: true });
+    const retried = endHold("s1", b.env).checklist;
+    assert.equal(retried.room, ROOM_B, "the retry keeps it");
+    assert.deepEqual(retried.items.map((i) => i.text), ["five", "six"]);
   } finally {
     b.release();
   }

@@ -7,9 +7,19 @@
 // last_assistant_message; Claude Code requires reading the transcript), finds every `**CLAIM**`
 // and `**CITE**` statement, and warns, in one systemMessage, about each one that carries no
 // receipt shape (lib/receipts.mjs says what counts): the first 5 named by line, the rest
-// counted. It never blocks: `decision: "block"` on Stop re-prompts the model and contends with
-// other Stop hooks, and the contract this enforces is the reader's to weigh, so the warning is
-// for the person. Nothing labelled, no transcript, or OUTPUT_TYPES_CHECK=off → no output at all.
+// counted. Nothing labelled, no transcript, or OUTPUT_TYPES_CHECK=off → no output at all.
+//
+// Block mode is opt-in. By default it never blocks: `decision: "block"` on Stop re-prompts the
+// model and contends with other Stop hooks, and the contract this enforces is the reader's to
+// weigh, so the warning is for the person. With `"block": true` in the config file below (and
+// OUTPUT_TYPES_BLOCK not `off`), the person has made that choice: a Stop (never a SubagentStop)
+// whose final reply has an unreceipted label, or is a zero-label reply long enough on its own,
+// gets `{ decision: "block", reason, systemMessage }` once per turn. No block, the warning
+// instead, when stop_hook_active is true, when there is no stable turn key (prompt_id, else the
+// transcript's turn opener uuid; lib/block.mjs), or when this turn's `stop` claim already exists.
+// A claim or blocks.log line that cannot be written fails open: an errors.log line and a systemMessage starting
+// `output-types Stop failed open: could not record the block`. A block skips the judge stage;
+// judge verdicts never block.
 //
 // The judge stage runs only when `${XDG_CONFIG_HOME:-~/.config}/output-types/config.json` has
 // `"judge": true` and a judge command resolves (lib/judge.mjs: OUTPUT_TYPES_JUDGE_BIN →
@@ -34,8 +44,10 @@
 // exits, and passes env to the judge's spawn explicitly.
 
 import { DEADLINE_MS, invokedDirectly, logError, runHook } from "../lib/hook-runner.mjs";
+import { blocksLogPath, claimTurn, recordBlock, sessionKey, turnKey } from "../lib/block.mjs";
 import {
   HOOK_FILE,
+  blockEnabled,
   commandsNamed,
   extractStatements,
   hasFileLine,
@@ -49,6 +61,8 @@ import {
   receiptCalls,
   RECORD_MAX_CALLS,
   RECORD_MAX_CHARS,
+  renderBlock,
+  renderBlockNotice,
   renderRecordParts,
   renderWarning,
   renderZeroLabel,
@@ -56,7 +70,7 @@ import {
   urlsNamed,
   zeroLabelConfig,
 } from "../lib/receipts.mjs";
-import { handbackMessage, lastAssistantText, readSession, toolCallsOf, turnToolCalls } from "../lib/transcript.mjs";
+import { bandReplies, handbackMessage, lastAssistantText, readSession, toolCallsOf, turnToolCalls } from "../lib/transcript.mjs";
 import { codexRunOptions, harnessOf, toolHistory } from "../lib/harness.mjs";
 
 export const JUDGE_DEADLINE_MS = 55_000;
@@ -147,6 +161,12 @@ export function codexSession(sessionId, turnId, env = process.env) {
  * the cheaper checks pass.
  */
 export function zeroLabel(text, session, { env = process.env, who = null } = {}) {
+  const zero = zeroLabelCount(text, session, { env, who });
+  return zero ? { systemMessage: renderZeroLabel({ count: zero.count, boundaryFound: zero.boundaryFound, who }) } : null;
+}
+
+/** The zero-label rule's numbers, { count, boundaryFound, minChars }, when it fires (as zeroLabel); else null. */
+export function zeroLabelCount(text, session, { env = process.env, who = null } = {}) {
   const config = zeroLabelConfig(env);
   if (config.off) return null;
   if (who && !who.agentType) return null;
@@ -155,7 +175,37 @@ export function zeroLabel(text, session, { env = process.env, who = null } = {})
   if (!s) return null;
   const { count, boundaryFound } = turnToolCalls(s, { ignore: config.ignore });
   if (count < config.minToolCalls) return null;
-  return { systemMessage: renderZeroLabel({ count, boundaryFound, who }) };
+  return { count, boundaryFound, minChars: config.minChars };
+}
+
+/**
+ * Block mode's one bounce per turn, asked only when the final reply has a blocking finding:
+ *   { block }   the Stop output to return (the `stop` claim was created and blocks.log written);
+ *   { failed }  the claim or the blocks.log line could not be written: a failed-open line for the
+ *               systemMessage (a claim already made stays, so the turn is not blocked later);
+ *   {}          no block: stop_hook_active, no turn key, or this turn was already blocked.
+ * `what` is { findings } or { zero: { count, boundaryFound, chars } }.
+ */
+export function blockGate(input, session, what, { env = process.env } = {}) {
+  if (input?.stop_hook_active === true) return {};
+  const key = turnKey(input, session);
+  if (!key) return {};
+  const sk = sessionKey(input);
+  const claim = claimTurn(env, { sessionKey: sk, turnKey: key, kind: "stop" });
+  if (claim === "spent") return {};
+  if (claim !== "claimed") {
+    const failed = `output-types Stop failed open: could not record the block (${claim.error}), so this stop was allowed`;
+    logError("output-types", "Stop", failed, env);
+    return { failed };
+  }
+  const n = what.findings?.length ?? 0;
+  if (!recordBlock(env, `Stop blocked session=${sk} turn=${key} findings=${n} zeroLabel=${Boolean(what.zero)}`)) {
+    // An unrecorded block is not given (AGENTS.md item 6). The claim stays, so this turn is not blocked later either.
+    const failed = `output-types Stop failed open: could not record the block in blocks.log (${blocksLogPath(env)}), so this stop was allowed`;
+    logError("output-types", "Stop", failed, env);
+    return { failed };
+  }
+  return { block: { decision: "block", reason: renderBlock({ ...what, env }), systemMessage: renderBlockNotice({ ...what, env }) } };
 }
 
 /** A call as a skipped.log line names it: its command, whitespace folded and cut at 200 characters, or its URL. */
@@ -247,9 +297,34 @@ export async function handle(input, { env = process.env, startedAt = runnerStart
     // The fallback report comes from the Stop-filtered session: a trailing sidechain entry is not the parent's reply.
     text = typeof direct === "string" && direct.trim() ? direct : session() ? lastAssistantText(session().entries) : "";
   }
-  if (!text) return null;
-  const statements = extractStatements(text);
-  if (!statements.length) return zeroLabel(text, session, { env, who: src.who });
+  // On Stop, this turn's posted Band replies are checked too (under Band the report lives there).
+  // They were posted already, so their findings only ever warn. No Band call → exactly 0.3.3.
+  const band = src.event === "Stop" && session() ? bandReplies(session()) : [];
+  if (!text && !band.length) return null;
+  const finalStatements = text ? extractStatements(text) : [];
+  const statements = [...finalStatements, ...band.flatMap((b, i) => extractStatements(b.text).map((s) => ({ ...s, source: `${b.tool} #${b.n}`, part: i + 1 })))];
+  // Block mode applies on Stop only, to the final reply's mechanical findings (lib/block.mjs).
+  const blocking = src.event === "Stop" && blockEnabled(env);
+  const failedOpen = [];
+  // The final reply's own zero-label condition, judged on its own labels and length, whatever the
+  // posted Band replies carry: an unlabeled long final reply after tool work blocks even when a
+  // Band reply has labels. Warn mode below is unchanged (it looks at every part together).
+  if (blocking && !finalStatements.length) {
+    const own = zeroLabelCount(text, session, { env, who: src.who });
+    if (own) {
+      const gate = blockGate(input, session, { zero: { count: own.count, boundaryFound: own.boundaryFound, chars: text.trim().length } }, { env });
+      if (gate.block) return gate.block;
+      if (gate.failed) failedOpen.push(gate.failed);
+    }
+  }
+  if (!statements.length) {
+    const combined = [text, ...band.map((b) => b.text)].filter(Boolean).join("\n\n");
+    const zero = zeroLabelCount(combined, session, { env, who: src.who });
+    if (!zero) return null;
+    const warning = renderZeroLabel({ count: zero.count, boundaryFound: zero.boundaryFound, who: src.who });
+    // Any block was decided above on the final reply alone: Band text pushing it over only warns.
+    return { systemMessage: [...failedOpen, warning].join("\n") };
+  }
   const findings = [];
   const receipted = [];
   const unlogged = [];
@@ -257,6 +332,13 @@ export async function handle(input, { env = process.env, startedAt = runnerStart
     const why = missingReceipt(s);
     if (why) findings.push({ statement: s, why });
     else receipted.push(s);
+  }
+  const finalFindings = findings.filter((f) => !f.statement.source);
+  if (blocking && finalFindings.length) {
+    // Before the judge: a block is decided on the final reply's mechanical findings alone, on the 4 s path.
+    const gate = blockGate(input, session, { findings: finalFindings }, { env });
+    if (gate.block) return gate.block;
+    if (gate.failed) failedOpen.push(gate.failed);
   }
   if (receipted.length && judgeEnabled(env)) {
     const judge = judgeFor(env);
@@ -271,12 +353,12 @@ export async function handle(input, { env = process.env, startedAt = runnerStart
       if (!logSkipped(reason, env, new Date(), src.hook)) unlogged.push(reason);
     }
   }
-  findings.sort((a, b) => a.statement.line - b.statement.line);
+  findings.sort((a, b) => (a.statement.part ?? 0) - (b.statement.part ?? 0) || a.statement.line - b.statement.line);
   // A skip that skipped.log could not hold is the runner's failed-open case: one errors.log line
   // (which may fail too, in the same directory) and a systemMessage carrying the reasons themselves.
   const failed = unlogged.length ? `skipped.log could not be written (${skippedLogPath(env)}); ${unlogged.length} skip line${unlogged.length === 1 ? "" : "s"} not recorded: ${unlogged.join("; ")}` : null;
   if (failed) logError("output-types", src.event, failed, env);
-  const message = [failed && `output-types ${src.event} failed open: ${failed}`, renderWarning(findings)].filter(Boolean).join("\n");
+  const message = [...failedOpen, failed && `output-types ${src.event} failed open: ${failed}`, renderWarning(findings)].filter(Boolean).join("\n");
   return message ? { systemMessage: message } : null;
 }
 

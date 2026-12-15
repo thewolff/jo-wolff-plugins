@@ -52,6 +52,13 @@
 //   (timeout, non-zero, unparseable, could not start) is one line in skipped.log, naming the
 //   source that supplied the command, and the check goes on. Every call's timeout is clamped to
 //   what is left of the hook's deadline, so a slow judge never makes the hook late.
+//
+// BLOCK MODE, OFF BY DEFAULT
+//   `"block": true` in the same config file (and OUTPUT_TYPES_BLOCK not `off`) makes the Stop hook
+//   block once per turn on the final reply's mechanical findings, and the Band reply gate
+//   (hooks/output-types-band-reply-gate.mjs) deny one failing reply per turn. This module owns the
+//   switch and the three texts (renderBlock, renderBlockNotice, renderReplyDeny); lib/block.mjs
+//   owns the turn key and the once-per-turn claim. Judge verdicts never block.
 
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -275,11 +282,22 @@ export function missingReceipt({ label, text }) {
   return NEEDS.CITE;
 }
 
-/** `line N **LABEL** "first words…"`: how a statement is named in the warning. */
-export function nameOf(s) {
+/**
+ * `line N **LABEL** "first words…"`: how a statement is named in the warning. A non-null `source`
+ * (by default the statement's own, set for a Band reply: `jam_reply_to_message #1`) is put first,
+ * so a statement from the final reply is named exactly as in 0.3.3.
+ */
+export function nameOf(s, source = s?.source ?? null) {
   const flat = s.text.replace(/\s+/g, " ").trim();
   const quote = flat.length > QUOTE_CHARS ? `${flat.slice(0, QUOTE_CHARS - 1)}…` : flat;
-  return `line ${s.line} **${s.label}** "${quote}"`;
+  return `${source ? `${source} ` : ""}line ${s.line} **${s.label}** "${quote}"`;
+}
+
+/** The named finding lines: the first `cap`, then `+N more`. */
+function findingLines(findings, cap = WARNING_CAP) {
+  const shown = findings.slice(0, cap).map((f) => `  ${nameOf(f.statement)}: ${f.why}`);
+  if (findings.length > cap) shown.push(`  +${findings.length - cap} more`);
+  return shown;
 }
 
 /**
@@ -288,10 +306,8 @@ export function nameOf(s) {
  */
 export function renderWarning(findings, cap = WARNING_CAP) {
   if (!findings.length) return null;
-  const shown = findings.slice(0, cap).map((f) => `  ${nameOf(f.statement)}: ${f.why}`);
-  if (findings.length > cap) shown.push(`  +${findings.length - cap} more`);
   const n = findings.length;
-  return `output-types: ${n} labelled statement${n === 1 ? "" : "s"} without a receipt that holds. Add the receipt or remove the label (unlabeled means unreceipted).\n${shown.join("\n")}`;
+  return `output-types: ${n} labelled statement${n === 1 ? "" : "s"} without a receipt that holds. Add the receipt or remove the label (unlabeled means unreceipted).\n${findingLines(findings, cap).join("\n")}`;
 }
 
 // ─── config and logs ────────────────────────────────────────────────────────────────────
@@ -452,14 +468,74 @@ export function zeroLabelConfig(env = process.env) {
   };
 }
 
+/** `N tool calls`, or `at least N tool calls` when the turn's start was not in the window. */
+const toolCallCount = (count, boundaryFound = true) => `${boundaryFound ? "" : "at least "}${count} tool call${count === 1 ? "" : "s"}`;
+
 /**
  * The one-line warning. `who` is null on Stop, or { agentType } on SubagentStop. `boundaryFound`
  * false means the count is a lower bound ("at least").
  */
 export function renderZeroLabel({ count, boundaryFound = true, who = null }) {
-  const n = `${boundaryFound ? "" : "at least "}${count} tool call${count === 1 ? "" : "s"}`;
+  const n = toolCallCount(count, boundaryFound);
   if (who) return `output-types: the ${who.agentType} subagent ran ${n}, 0 labelled statements in its report. Treat its findings as unverified until checked.`;
   return `output-types: ${n} this turn, 0 labelled statements. Label what you checked, or say nothing was checked.`;
+}
+
+// ─── block mode (opt-in) ────────────────────────────────────────────────────────────────
+//
+// `"block": true` in the config file turns the Stop warning into one block per turn and adds the
+// Band reply gate's one deny per turn (lib/block.mjs keeps the once-per-turn claims). BLOCK_ENV=off
+// turns both off for one session and leaves every warning on. The texts below are what the agent
+// and the person read; each names what to fix and the two off switches.
+
+export const BLOCK_ENV = "OUTPUT_TYPES_BLOCK";
+
+/** True only when the config says `"block": true` (the boolean) and BLOCK_ENV is not "off" in any case. */
+export function blockEnabled(env = process.env) {
+  if (String(env[BLOCK_ENV] || "").toLowerCase() === "off") return false;
+  return readConfig(env).block === true;
+}
+
+/** The finding line for a zero-label finding: `  5 tool calls this turn, 0 labelled statements in a 1,240-character reply.` */
+function zeroLine({ count, boundaryFound = true, chars }) {
+  return `  ${toolCallCount(count, boundaryFound)} this turn, 0 labelled statements in a ${Number(chars).toLocaleString("en-US")}-character reply.`;
+}
+
+const RECEIPTS = "(CLAIM: an absolute file:line, or the command and what it printed; CITE: the URL you fetched, or the test you ran with its command)";
+
+/**
+ * The Stop block's `reason`, read by the agent. `findings` are the final reply's unreceipted
+ * statements ([{ statement, why }]); `zero` is { count, boundaryFound, chars } when the finding is
+ * the zero-label rule instead.
+ */
+export function renderBlock({ findings = [], zero = null, env = process.env } = {}) {
+  const lines = ["output-types blocked this reply once: it breaks the labelling contract."];
+  if (zero) {
+    lines.push(zeroLine(zero));
+    lines.push(`Fix it now: label what you checked, each with its receipt ${RECEIPTS}, or say in one line that nothing was checked. Then finish the reply again.`);
+  } else {
+    lines.push(...findingLines(findings));
+    lines.push(`Fix it now: give each statement named above its receipt ${RECEIPTS}, or remove the label, because unlabeled means unreceipted. Then finish the reply again.`);
+  }
+  lines.push(`This turn is not blocked a second time. The person can turn blocking off with \`"block": false\` in ${configPath(env)}, or for one session with \`${BLOCK_ENV}=off\`; the warnings stay on.`);
+  return lines.join("\n");
+}
+
+/** The person's one line on a Stop block. */
+export function renderBlockNotice({ findings = [], zero = null, env = process.env } = {}) {
+  const n = findings.length;
+  const what = zero ? `0 labels after ${toolCallCount(zero.count, zero.boundaryFound)}` : `${n} labelled statement${n === 1 ? "" : "s"} without a receipt`;
+  return `output-types: bounced this reply once (${what}); the agent was asked to fix it. Off: "block": false in ${configPath(env)}.`;
+}
+
+/** The Band reply gate's deny reason, read by the agent before the reply is posted. */
+export function renderReplyDeny({ findings = [], zero = null, env = process.env } = {}) {
+  return [
+    "output-types refused this Band reply before it was posted: it breaks the labelling contract.",
+    ...(zero ? [zeroLine(zero)] : findingLines(findings)),
+    "Rewrite the reply text: give each statement named above its receipt, or remove the label (unlabeled means unreceipted); for a reply with no labels after tool work, label what you checked or say in one line that nothing was checked. Then call jam_reply_to_message again with the same message_id. The next reply this turn is not refused.",
+    `The person can turn this off with \`"block": false\` in ${configPath(env)}, or for one session with \`${BLOCK_ENV}=off\`.`,
+  ].join("\n");
 }
 
 // ─── the session record for the judge ──────────────────────────────────────────────────

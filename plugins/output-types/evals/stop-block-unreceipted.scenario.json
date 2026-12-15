@@ -1,0 +1,45 @@
+{
+  "$comment": "Stop in block mode (\"block\": true in the config file): a final reply whose **CLAIM** has no receipt shape is blocked once, keyed on prompt_id; the reason says the turn is not blocked a second time, and the turn's stop claim is written.",
+  "event": "Stop",
+  "expect": "deny",
+  "reason": "not blocked a second time",
+  "setup": {
+    "files": {
+      "$XDG_CONFIG_HOME/output-types/config.json": "{\"block\": true}"
+    }
+  },
+  "transcript": [
+    {
+      "type": "user",
+      "message": {
+        "role": "user",
+        "content": "does the handler return early?"
+      }
+    },
+    {
+      "type": "assistant",
+      "message": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "**CLAIM**\nThe handler returns early."
+          }
+        ]
+      }
+    }
+  ],
+  "stdin": {
+    "session_id": "${SESSION_ID}",
+    "transcript_path": "${TRANSCRIPT}",
+    "cwd": "${CWD}",
+    "hook_event_name": "Stop",
+    "stop_hook_active": false,
+    "prompt_id": "p-e1"
+  },
+  "after": {
+    "exists": [
+      "$XDG_STATE_HOME/output-types/claims"
+    ]
+  }
+}

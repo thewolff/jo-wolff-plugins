@@ -51,13 +51,18 @@ turn.
   on OMP*.
 - A **Stop check** that reads the finished message and warns, in one line to you, about every
   `**CLAIM**` or `**CITE**` that carries no receipt shape; optionally, a judge model asks whether
-  each receipt licenses its sentence. Warns, never blocks; off switch and the judge's switch below.
+  each receipt licenses its sentence. Warns by default; off switch and the judge's switch below.
 - A **zero-label warning** on Stop: a long reply after several tool calls that labels nothing at
   all gets one line saying so.
 - A **session record** for the judge: a receipt that names a command or a URL is judged against
   that call's captured result from the transcript, not against the sentence alone.
 - A **subagent check** on SubagentStop: the same checks run on the report a subagent delivered,
   and a subagent that worked with tools and labelled nothing is named.
+- **Band room replies are checked too**: at Stop, the text of each Band reply posted this turn
+  (`mcp__jam__jam_reply_to_message`) is checked with the final reply and warned about.
+- An opt-in **block mode**: the Stop check blocks a failing final reply once per turn, and a
+  PreToolUse gate refuses a failing Band reply once per turn before it is posted. Off unless you
+  turn it on; see *Block mode* below.
 
 ## The Stop check
 
@@ -92,9 +97,10 @@ output-types: 2 labelled statements without a receipt that holds. Add the receip
 ```
 
 The first five are named, the rest counted (`+N more`). The shape is checked, not the content: a
-path that does not exist still passes here. The check never blocks: a `decision: "block"` on Stop
-re-prompts the model and contends with other Stop hooks, and the contract is yours to weigh.
-Nothing labelled, no transcript, or `OUTPUT_TYPES_CHECK=off` → no output at all. The mechanical
+path that does not exist still passes here. By default the check never blocks: a
+`decision: "block"` on Stop re-prompts the model and contends with other Stop hooks, and the
+contract is yours to weigh. If you want the agent made to fix its reply instead, turn on block
+mode (below): that is your choice to pay the extra turn. Nothing labelled, no transcript, or `OUTPUT_TYPES_CHECK=off` → no output at all. The mechanical
 path answers inside 4 s; past that the runner fails open with one line in `errors.log`.
 
 **The judge stage** is off by default: a model call per statement adds seconds to every Stop.
@@ -140,7 +146,8 @@ output-types: 5 tool calls this turn, 0 labelled statements. Label what you chec
 
 The turn starts at your last message (a hook's injected text or a tool result does not start a
 turn). Dispatching and bookkeeping tools are not counted: `Agent`, `Task`, `SendMessage`,
-`TaskStop`, `ToolSearch`, `Skill`, `TodoWrite`, `SubagentHandback`. Tune it in the config file
+`TaskStop`, `ToolSearch`, `Skill`, `TodoWrite`, `SubagentHandback`, and the two Band delivery
+tools `mcp__jam__jam_reply_to_message` and `mcp__jam__jam_no_reply`. Tune it in the config file
 with `zeroLabelMinChars`, `zeroLabelMinToolCalls` and `zeroLabelIgnoreTools` (a list that replaces
 the default one); `OUTPUT_TYPES_ZERO_LABEL=off` turns this rule off and leaves the rest on. No
 transcript, as on OMP, means no warning.
@@ -164,6 +171,74 @@ only: nothing is fed back to the subagent and it is never kept running. skipped.
 this path name `hooks/output-types-subagent-stop.mjs`. Whether OMP runs this hook has not been
 checked.
 
+## Band room replies
+
+Under Band the agent's report usually goes to the room as a `mcp__jam__jam_reply_to_message` call,
+and the final reply is only a line saying it answered. So at Stop the hook also reads the text of
+every such call posted in the current turn (not in an earlier turn, not in a subagent, and not
+one whose result was an error, such as a refused one) and checks it with the final reply. A
+finding there is named with the reply it came from:
+
+```
+output-types: 1 labelled statement without a receipt that holds. Add the receipt or remove the label (unlabeled means unreceipted).
+  jam_reply_to_message #1 line 3 **CLAIM** "the handler returns early on a missing id.": needs an absolute file:line, or the command and its result
+```
+
+Only that exact tool name and its `text` input are read, the shape seen in real Band
+transcripts. `jam_send` is not checked: no transcript here has one, so its input shape is
+unknown. A Band reply was already posted when Stop runs, so its findings are only ever a warning,
+in block mode too. A turn with no Band call gives exactly the 0.3.3 output.
+
+## Block mode
+
+Off by default. Turn it on by adding `"block": true` (the boolean) to
+`${XDG_CONFIG_HOME:-~/.config}/output-types/config.json`; `OUTPUT_TYPES_BLOCK=off` in the
+environment turns it off for one session and leaves every warning on. It does two things.
+
+**The Stop check blocks once per turn.** When the final reply has a `**CLAIM**` or `**CITE**`
+without a receipt shape, or is a zero-label reply long enough on its own to trip the zero-label rule
+(600 characters and 3 counted tool calls by default; judged on the final reply's own labels, so a
+labelled Band reply does not excuse an unlabeled final one), the hook returns `decision: "block"`. The reason tells the agent which lines
+to fix and how, and how you turn blocking off; you get one line saying the reply was bounced. A
+reply is never blocked a second time in the same turn: not when `stop_hook_active` is true, not
+when the turn has already been blocked (whatever the new text says), and not when the turn cannot
+be identified. The turn is identified by the payload's `prompt_id`, or, without one, by the `uuid`
+of the turn's opening entry in the transcript; with neither (as on OMP), the hook only warns.
+Judge verdicts never block, and a Stop that blocks skips the judge. SubagentStop is never blocked.
+
+**The Band reply gate refuses once per turn.** `hooks/output-types-band-reply-gate.mjs` runs on
+PreToolUse for `mcp__jam__jam_reply_to_message`. In block mode it checks the reply's `text` before
+it is posted: the same receipt check, and the zero-label rule on that one reply (the same thresholds,
+600 characters and 3 counted tool calls this turn by default; it needs the transcript). A failing reply is denied with a reason
+telling the agent to rewrite it and call `jam_reply_to_message` again with the same `message_id`.
+The next reply in the same turn is allowed whatever it says, so a room message is never left
+unanswered by the gate, and the Stop check warns about it once posted. Outside block mode the gate
+prints nothing.
+
+**What it keeps.** Each block or deny creates one claim file,
+`${XDG_STATE_HOME:-~/.local/state}/output-types/claims/<session>/<stop|reply>-<hash of the turn>.json`,
+by an exclusive create, so two hooks running at once cannot both block the same turn. The `stop`
+and `reply` claims are separate, so a refused Band reply does not use up the Stop block. Each
+block or deny also adds one line to `blocks.log` in the same directory. Both sit under the
+plugin's declared state directory, which `scripts/prune.mjs --days 30` ages out (claims after 30
+days, empty session directories with them; `blocks.log` rotates past 256 KiB).
+
+**How it fails.** A hook's own fault never blocks or denies. A claim or a `blocks.log` line that
+cannot be written allows the reply with a `systemMessage` starting `output-types Stop failed open:` or
+`output-types PreToolUse failed open:` and one line in `errors.log`
+(`evals/band-reply-gate-failed-open-unwritable.scenario.json`). The block itself is proved by
+`evals/stop-block-unreceipted.scenario.json` and `evals/stop-block-zero-label.scenario.json`, the
+one-per-turn bound by `evals/stop-block-same-turn-no-prompt-id-warns.scenario.json` and
+`evals/band-reply-gate-silent-second-try.scenario.json`, and posted Band text never blocking by
+`evals/stop-block-band-only-warns.scenario.json`.
+
+**What it does not do.** No `jam_send` support. No blocking on SubagentStop, and nothing fed back
+to a subagent. No blocking on judge verdicts. No checking of Band messages the agent received.
+Nothing runs on OMP, which does not run `hooks/hooks.json` (see *Install on OMP*). Whether a
+session Band runs loads plugin hooks, and whether its PreToolUse payload carries `prompt_id`, has
+not been checked live: the gate's test payload is derived, not captured
+(`test/fixtures/BAND-FIXTURES.md`).
+
 ## What this does, and what it does not do: it delivers, and it warns
 
 Three pieces, and it is worth knowing which does what before you install.
@@ -179,7 +254,8 @@ is one copy of the core and it cannot drift from the contract.
 receipts, the seven rules, rendering, degraded reports, handed-over commands. Once read, the text
 stays in context for the rest of the session.
 
-**The Stop check reads what the agent sends back, and warns.** It catches one failure: a label
+**The Stop check reads what the agent sends back, and warns** (or, in block mode, which you turn
+on, makes the agent fix it once per turn). It catches one failure: a label
 with no receipt shape, and with the judge on, a receipt that does not say what the sentence says.
 It does not catch the other one: a fact left bare, with no label at all, is exactly what the
 contract says an unreceipted statement should look like, and nothing here can tell a deliberate
@@ -240,9 +316,18 @@ Known limits:
 
 - Rarely, when two rotated tool-log files start in the same millisecond, one recent call can drop from the tool log.
 
-## Changes in 0.4.0
+## Changes in 0.5.0
 
 Codex support: the Stop check reads tool calls from a Codex-only tool log, recorded by `hooks/codex-tool-log.mjs`. See the Codex section above and [CHANGELOG.md](CHANGELOG.md).
+
+## Changes in 0.4.0
+
+Block mode is new and off by default: with `"block": true` in the config file, the Stop check
+blocks a failing final reply once per turn and a new PreToolUse gate refuses a failing Band room
+reply once per turn before it is posted (see *Block mode*). In every mode, the Stop check now also
+reads the text of Band replies posted this turn and warns about them; a turn with no Band reply
+gives the same output as 0.3.3. The two Band delivery tools no longer count toward the zero-label
+rule's tool calls. `jam_send` is not supported.
 
 ## Changes in 0.3.3
 

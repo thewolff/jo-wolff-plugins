@@ -8,8 +8,10 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  BLOCK_ENV,
   NEEDS,
   WARNING_CAP,
+  blockEnabled,
   configPath,
   extractStatements,
   judgeEnabled,
@@ -21,6 +23,9 @@ import {
   missingReceipt,
   nameOf,
   readConfig,
+  renderBlock,
+  renderBlockNotice,
+  renderReplyDeny,
   renderWarning,
   skippedLogPath,
 } from "../lib/receipts.mjs";
@@ -310,4 +315,91 @@ test("judgeStage with the real runner: a shell judge that answers fail, one that
   assert.deepEqual(slow, []);
   assert.ok(Date.now() - started < 3_000, "the sleeping judge was killed at its 400 ms budget");
   assert.match(readFileSync(skippedLogPath(box.env), "utf8"), /line 3 .* judge timeout: no exit within 400 ms/);
+});
+
+// ─── block mode ─────────────────────────────────────────────────────────────────────────
+
+test("blockEnabled: on only for the boolean `\"block\": true`, and OUTPUT_TYPES_BLOCK=off (any case) turns it off; absent, broken, a string or false is off", () => {
+  const box = sandbox();
+  const env = { ...box.env, XDG_CONFIG_HOME: join(box.root, "config") };
+  assert.equal(BLOCK_ENV, "OUTPUT_TYPES_BLOCK");
+  assert.equal(blockEnabled(env), false, "no config file");
+  mkdirSync(join(box.root, "config", "output-types"), { recursive: true });
+  const file = configPath(env);
+  for (const bad of ["{broken", JSON.stringify({ block: "true" }), JSON.stringify({ block: 1 }), JSON.stringify({ block: false }), JSON.stringify([true])]) {
+    writeFileSync(file, bad);
+    assert.equal(blockEnabled(env), false, bad);
+  }
+  writeFileSync(file, JSON.stringify({ block: true }));
+  assert.equal(blockEnabled(env), true);
+  for (const off of ["off", "OFF", "Off"]) assert.equal(blockEnabled({ ...env, OUTPUT_TYPES_BLOCK: off }), false, off);
+  assert.equal(blockEnabled({ ...env, OUTPUT_TYPES_BLOCK: "on" }), true, "any other value leaves the config in charge");
+});
+
+const unreceipted = (n) => Array.from({ length: n }, (_, i) => ({ statement: { line: i + 1, label: "CLAIM", text: `fact ${i + 1}.` }, why: NEEDS.CLAIM }));
+
+test("renderBlock: every finding line (first 5, then +N more), the fix, the absolute config path and both off switches in backticks; the zero-label variant names the count and the reply length; never jam_send", () => {
+  const box = sandbox();
+  const env = { ...box.env, XDG_CONFIG_HOME: join(box.root, "config") };
+  const one = renderBlock({ findings: unreceipted(1), env });
+  assert.equal(
+    one,
+    [
+      "output-types blocked this reply once: it breaks the labelling contract.",
+      `  line 1 **CLAIM** "fact 1.": ${NEEDS.CLAIM}`,
+      "Fix it now: give each statement named above its receipt (CLAIM: an absolute file:line, or the command and what it printed; CITE: the URL you fetched, or the test you ran with its command), or remove the label, because unlabeled means unreceipted. Then finish the reply again.",
+      `This turn is not blocked a second time. The person can turn blocking off with \`"block": false\` in ${configPath(env)}, or for one session with \`OUTPUT_TYPES_BLOCK=off\`; the warnings stay on.`,
+    ].join("\n"),
+  );
+  assert.ok(configPath(env).startsWith("/"));
+  const seven = renderBlock({ findings: unreceipted(7), env });
+  for (let i = 1; i <= 5; i++) assert.ok(seven.includes(`  line ${i} **CLAIM** "fact ${i}."`), String(i));
+  assert.ok(!seven.includes("fact 6."));
+  assert.ok(seven.includes("\n  +2 more\n"));
+  const zero = renderBlock({ zero: { count: 5, boundaryFound: true, chars: 1240 }, env });
+  assert.ok(zero.includes("\n  5 tool calls this turn, 0 labelled statements in a 1,240-character reply.\n"), zero);
+  assert.ok(zero.includes("Fix it now: label what you checked, each with its receipt (CLAIM:"), zero);
+  assert.ok(zero.includes("or say in one line that nothing was checked. Then finish the reply again."));
+  assert.ok(renderBlock({ zero: { count: 3, boundaryFound: false, chars: 700 }, env }).includes("  at least 3 tool calls this turn"));
+  for (const t of [one, seven, zero]) {
+    assert.ok(t.includes('`"block": false`') && t.includes("`OUTPUT_TYPES_BLOCK=off`") && t.includes(configPath(env)), t);
+    assert.ok(!t.includes("jam_send"));
+  }
+});
+
+test("renderBlockNotice: one line for the person, naming the count and the config path", () => {
+  const box = sandbox();
+  const env = { ...box.env, XDG_CONFIG_HOME: join(box.root, "config") };
+  assert.equal(renderBlockNotice({ findings: unreceipted(2), env }), `output-types: bounced this reply once (2 labelled statements without a receipt); the agent was asked to fix it. Off: "block": false in ${configPath(env)}.`);
+  assert.equal(renderBlockNotice({ findings: unreceipted(1), env }), `output-types: bounced this reply once (1 labelled statement without a receipt); the agent was asked to fix it. Off: "block": false in ${configPath(env)}.`);
+  assert.equal(renderBlockNotice({ zero: { count: 4, chars: 900 }, env }), `output-types: bounced this reply once (0 labels after 4 tool calls); the agent was asked to fix it. Off: "block": false in ${configPath(env)}.`);
+});
+
+test("renderReplyDeny: says it was refused before posting, names every finding, tells the agent to call jam_reply_to_message again with the same message_id, and names both off switches; never jam_send", () => {
+  const box = sandbox();
+  const env = { ...box.env, XDG_CONFIG_HOME: join(box.root, "config") };
+  const cite = [{ statement: { line: 2, label: "CITE", text: "the vendor caps it at 100." }, why: NEEDS.CITE }];
+  const t = renderReplyDeny({ findings: cite, env });
+  assert.equal(
+    t,
+    [
+      "output-types refused this Band reply before it was posted: it breaks the labelling contract.",
+      `  line 2 **CITE** "the vendor caps it at 100.": ${NEEDS.CITE}`,
+      "Rewrite the reply text: give each statement named above its receipt, or remove the label (unlabeled means unreceipted); for a reply with no labels after tool work, label what you checked or say in one line that nothing was checked. Then call jam_reply_to_message again with the same message_id. The next reply this turn is not refused.",
+      `The person can turn this off with \`"block": false\` in ${configPath(env)}, or for one session with \`OUTPUT_TYPES_BLOCK=off\`.`,
+    ].join("\n"),
+  );
+  const zero = renderReplyDeny({ zero: { count: 3, boundaryFound: true, chars: 700 }, env });
+  assert.ok(zero.includes("\n  3 tool calls this turn, 0 labelled statements in a 700-character reply.\n"), zero);
+  assert.ok(renderReplyDeny({ findings: unreceipted(6), env }).includes("\n  +1 more\n"));
+  for (const x of [t, zero]) assert.ok(!x.includes("jam_send"));
+});
+
+test("nameOf: without a source it is byte-identical to 0.3.3; a source (argument or the statement's own) is put first", () => {
+  const s = { line: 3, label: "CLAIM", text: "the handler\n returns early." };
+  assert.equal(nameOf(s), 'line 3 **CLAIM** "the handler returns early."');
+  assert.equal(nameOf(s, null), 'line 3 **CLAIM** "the handler returns early."');
+  assert.equal(nameOf(s, "jam_reply_to_message #1"), 'jam_reply_to_message #1 line 3 **CLAIM** "the handler returns early."');
+  assert.equal(nameOf({ ...s, source: "jam_reply_to_message #2" }), 'jam_reply_to_message #2 line 3 **CLAIM** "the handler returns early."');
+  assert.equal(renderWarning([{ statement: { ...s, source: "jam_reply_to_message #1" }, why: NEEDS.CLAIM }]).split("\n")[1], `  jam_reply_to_message #1 line 3 **CLAIM** "the handler returns early.": ${NEEDS.CLAIM}`);
 });

@@ -106,3 +106,28 @@ export function lockHolder(b, session, { ms = 3_000, code = "" } = {}) {
 }
 
 export const exited = (child) => new Promise((resolve) => (child.exitCode !== null ? resolve(child.exitCode) : child.on("exit", resolve)));
+
+// Band envelopes (lib/band.mjs): the captured fixtures under test/fixtures/band and small edits to them.
+export const OWNER = "bf8aba92-abd3-4e17-a2b3-e76c9325aa30";
+export const OTHER = "cf127100-a372-43ac-839d-d4691749c5d6";
+export const ID = "11111111-1111-4111-8111-111111111111";
+export const ROOM_A = "22222222-2222-4222-8222-222222222222";
+export const ROOM_B = "33333333-3333-4333-8333-333333333333";
+
+/** A captured fixture's text. */
+export const fixture = (name) => readFileSync(join(PLUGIN_ROOT, "test", "fixtures", "band", `${name}.txt`), "utf8");
+/** The envelope with its element body replaced (`text` as Band would send it: already escaped). */
+export const body = (prompt, text) => prompt.replace(/(<band-message\s[^>]*>)[\s\S]*?(<\/band-message>)/, `$1\n${text}\n$2`);
+/** The envelope with the sender's from-id replaced; null removes the attribute. */
+export const sender = (prompt, id) => prompt.replace(/ from-id="[^"]*"/, id === null ? "" : ` from-id="${id}"`);
+/** The envelope with the element's room replaced; null removes the attribute. */
+export const room = (prompt, id) => prompt.replace(/(<band-message\s[^>]*?) room="[^"]*"/, id === null ? "$1" : `$1 room="${id}"`);
+/** The envelope with the element's message id replaced; null removes the attribute. */
+export const messageId = (prompt, id) => prompt.replace(/(<band-message) id="[^"]*"/, id === null ? "$1" : `$1 id="${id}"`);
+
+/** Write brb's config.json in the box: `{ bandOwnerIds: ids }`, or `raw` text as given. */
+export function bandOwners(b, ids, raw = null) {
+  const path = join(b.env.XDG_CONFIG_HOME, "brb", "config.json");
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, raw ?? JSON.stringify({ bandOwnerIds: ids }));
+}

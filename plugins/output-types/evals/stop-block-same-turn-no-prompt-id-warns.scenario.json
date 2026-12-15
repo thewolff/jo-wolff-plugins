@@ -1,0 +1,60 @@
+{
+  "$comment": "Stop in block mode with no prompt_id anywhere: the turn is keyed on the transcript's turn opener uuid. The before step's failing reply is blocked (the after commands find its one stop claim and one blocks.log line); the second Stop in the same turn, with a different failing reply and stop_hook_active still false, gets the warning instead of a second block (review finding 1: the key is never the reply text).",
+  "event": "Stop",
+  "expect": "systemMessage",
+  "reason": "the route returns 404",
+  "setup": {
+    "files": {
+      "$XDG_CONFIG_HOME/output-types/config.json": "{\"block\": true}"
+    }
+  },
+  "transcript": [
+    {
+      "type": "user",
+      "message": {
+        "role": "user",
+        "content": "does the handler return early?"
+      },
+      "uuid": "u-e4-open"
+    },
+    {
+      "type": "assistant",
+      "message": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "**CLAIM**\nThe handler returns early."
+          }
+        ]
+      }
+    }
+  ],
+  "before": [
+    {
+      "event": "Stop",
+      "stdin": {
+        "session_id": "${SESSION_ID}",
+        "transcript_path": "${TRANSCRIPT}",
+        "cwd": "${CWD}",
+        "hook_event_name": "Stop",
+        "stop_hook_active": false,
+        "last_assistant_message": "**CLAIM**\nThe handler returns early."
+      }
+    }
+  ],
+  "stdin": {
+    "session_id": "${SESSION_ID}",
+    "transcript_path": "${TRANSCRIPT}",
+    "cwd": "${CWD}",
+    "hook_event_name": "Stop",
+    "stop_hook_active": false,
+    "last_assistant_message": "Rewritten.\n\n**CLAIM** the route returns 404 on a missing id."
+  },
+  "after": {
+    "commands": [
+      "test \"$(ls ${XDG_STATE_HOME}/output-types/claims/*/stop-*.json | wc -l | tr -d ' ')\" = 1",
+      "test \"$(grep -c 'Stop blocked .* turn=turn:.*:u-e4-open ' ${XDG_STATE_HOME}/output-types/blocks.log)\" = 1"
+    ]
+  }
+}

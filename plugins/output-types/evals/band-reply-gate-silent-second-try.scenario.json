@@ -1,0 +1,59 @@
+{
+  "$comment": "PreToolUse in block mode: the before step's failing reply is denied (prompt_id p-p1); a second, different failing reply in the same turn is allowed with no output, so a Band message is never left unanswered by the gate.",
+  "event": "PreToolUse",
+  "expect": "silent",
+  "sibling": "band-reply-gate-deny-unreceipted.scenario.json",
+  "setup": {
+    "files": {
+      "$XDG_CONFIG_HOME/output-types/config.json": "{\"block\": true}"
+    }
+  },
+  "before": [
+    {
+      "event": "PreToolUse",
+      "stdin": {
+        "cwd": "${CWD}",
+        "effort": {
+          "level": "high"
+        },
+        "hook_event_name": "PreToolUse",
+        "mcp_server": {},
+        "permission_mode": "auto",
+        "prompt_id": "p-p1",
+        "scratchpad_dir": "/tmp/fixture-scratchpad",
+        "session_id": "${SESSION_ID}",
+        "tool_input": {
+          "message_id": "00000000-0000-4000-8000-000000000043",
+          "text": "Checked the handler.\n\n**CLAIM** the handler returns early on a missing id."
+        },
+        "tool_name": "mcp__jam__jam_reply_to_message",
+        "tool_use_id": "toolu_redacted021",
+        "transcript_path": "${TRANSCRIPT}"
+      }
+    }
+  ],
+  "stdin": {
+    "cwd": "${CWD}",
+    "effort": {
+      "level": "high"
+    },
+    "hook_event_name": "PreToolUse",
+    "mcp_server": {},
+    "permission_mode": "auto",
+    "prompt_id": "p-p1",
+    "scratchpad_dir": "/tmp/fixture-scratchpad",
+    "session_id": "${SESSION_ID}",
+    "tool_input": {
+      "message_id": "00000000-0000-4000-8000-000000000043",
+      "text": "Rewritten.\n\n**CITE** the vendor caps it at 100."
+    },
+    "tool_name": "mcp__jam__jam_reply_to_message",
+    "tool_use_id": "toolu_redacted021",
+    "transcript_path": "${TRANSCRIPT}"
+  },
+  "after": {
+    "commands": [
+      "test \"$(grep -c 'PreToolUse denied' ${XDG_STATE_HOME}/output-types/blocks.log)\" = 1"
+    ]
+  }
+}

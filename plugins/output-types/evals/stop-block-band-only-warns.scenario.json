@@ -1,0 +1,25 @@
+{
+  "$comment": "Stop in block mode: the only unreceipted label sits in an already-posted Band reply, so it is a warning and never a block (posted text cannot be unsent). Same transcript as stop-band-reply-unreceipted-warns, with a prompt_id so a block would have had a key.",
+  "event": "Stop",
+  "expect": "systemMessage",
+  "reason": "jam_reply_to_message #1",
+  "setup": {
+    "files": {
+      "$XDG_CONFIG_HOME/output-types/config.json": "{\"block\": true}"
+    }
+  },
+  "transcriptFile": "../test/fixtures/cc-band-reply.jsonl",
+  "stdin": {
+    "session_id": "${SESSION_ID}",
+    "transcript_path": "${TRANSCRIPT}",
+    "cwd": "${CWD}",
+    "hook_event_name": "Stop",
+    "stop_hook_active": false,
+    "prompt_id": "p-e6"
+  },
+  "after": {
+    "absent": [
+      "$XDG_STATE_HOME/output-types/claims"
+    ]
+  }
+}

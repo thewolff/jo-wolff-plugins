@@ -1,0 +1,20 @@
+{
+  "$comment": "DERIVED, not captured. tool_name, tool_input (message_id, text), tool_use_id, prompt_id, session_id and cwd come from the redacted Band turn in cc-band-reply.jsonl; the top-level key set and the stand-ins for effort, permission_mode, scratchpad_dir and mcp_server come from delegation's captured MCP PreToolUse payload (plugins/delegation/test/fixtures/start-session.json). Inferred, not observed: that a Band session's PreToolUse payload has this key set and carries prompt_id. See BAND-FIXTURES.md.",
+  "cwd": "/work",
+  "effort": {
+    "level": "high"
+  },
+  "hook_event_name": "PreToolUse",
+  "mcp_server": {},
+  "permission_mode": "auto",
+  "prompt_id": "00000000-0000-4000-8000-000000000002",
+  "scratchpad_dir": "/tmp/fixture-scratchpad",
+  "session_id": "00000000-0000-4000-8000-000000000004",
+  "tool_input": {
+    "message_id": "00000000-0000-4000-8000-000000000043",
+    "text": "Checked the handler.\n\n**CLAIM** the handler returns early on a missing id."
+  },
+  "tool_name": "mcp__jam__jam_reply_to_message",
+  "tool_use_id": "toolu_redacted021",
+  "transcript_path": "/home/user/.claude/projects/-work/00000000-0000-4000-8000-000000000004.jsonl"
+}

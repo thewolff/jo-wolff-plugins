@@ -3,7 +3,7 @@
 All notable changes to brb are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [0.7.0] - 2026-12-14
+## [0.8.0] - 2026-12-14
 
 ### Changed
 
@@ -16,6 +16,69 @@ All notable changes to brb are recorded here. The format follows
   and `hooks/hooks.json` carries `modules` (the band mod). The Codex manifest points Codex at
   `hooks/hooks.codex.json`, which is `hooks/hooks.json` without `modules`. Claude Code and
   OMP read neither file; their behaviour is unchanged.
+
+## [0.7.0] - 2026-12-10
+
+### Added
+
+- brb's words work in a Band room. When the prompt is a Band envelope (`[INCOMING BAND MESSAGE]`
+  or `[BAND MESSAGE PUSHED INTO ACTIVE TURN]` at byte 0, exactly one `<band-message>` element),
+  `brb`, `back`, `pending` and the returned-digest words are read from the element's body, with
+  every `@owner/agent` mention removed and Band's `&amp;` and `&lt;` undone once
+  (`lib/band.mjs`).
+- Honoured only from a listed owner: `from-type="human"` and a `from-id` in the new config.json key
+  `bandOwnerIds` (default none). Setup: `{"bandOwnerIds": ["<your from-id>"]}` in
+  `~/.config/brb/config.json`. Until it is set each Band word gets a one-line reply naming that
+  setup and the sender's id.
+- Honoured only from the hold's room: a hold started from Band, and the list its `back` writes,
+  carry `room` (`away.json`, `checklist.json`). A Band word that would start, end, show, tick or
+  clear is checked against both pins under the session lock and refused, changing nothing, when
+  a pin names another room. A `brb` while away is checked too.
+- A refused Band word changes nothing and shows nothing: whatever refused it (no owner set, an
+  unlisted sender, a tagged word, an envelope with no usable id or room, another room), the output
+  is the one refusal line alone, with no away instruction, hold note, held item or digest, and no
+  state file is written, the new-turn reset included. An ordinary Band message while away still
+  carries the away instruction and Band's rules and is a new turn. Typed words and band panel presses never see a pin.
+- No Band output blocks. Each honoured word's text reaches the agent as context under a line
+  telling it to reply with one `jam_reply_to_message` on the message; `back` keeps its
+  `systemMessage`. While away a Band message also carries brb's Band rules (`BAND_AWAY_RULES`):
+  hold asks in jam replies too, settle every message, `jam_no_reply` for a message that needs no
+  answer.
+- A Band `pending` carries the away instruction and the Band rules after the digest, like any
+  other Band message while away, and writes nothing (it is not a new turn). Its digest is cut to
+  fit all of it within 10,000 characters (`BAND_CONTEXT_CAP`; `cappedReason` takes a cap), so it
+  can be cut sooner than a typed `pending`'s 8000; the cut line names the full digest's path.
+- A Band word ending in an `@word` (the band panel's tag) is refused with one line and never
+  starts a hold. That covers every word form, a mention with no slash included: `brb @name`,
+  `brb lunch @name`, `back @name` and `pending @name` are refused the same way, while
+  `brb @owner/agent` is a mention, removed, and starts a hold. An envelope with no usable message id or room id refuses the owner's word with a
+  diagnostic, a `systemMessage` and one `errors.log` line.
+- Messages from agents, unlisted senders and question-box answers act on nothing. An unlisted
+  sender's brb word gets the refusal line alone (above); everything else from them takes the
+  ordinary path while away, and the hold stays.
+- `endHold` takes `{ locked }`, so a Band `back` checks the pins and ends the hold in one lock.
+- Tests against envelopes captured from a real Band session (`test/fixtures/band/`,
+  `test/capture-band-fixtures.mjs`, run by hand); four scenarios (`prompt-band-*`); a manual
+  entry for the live room check.
+
+### Changed
+
+- A hold start, typed or Band, moves a `digest.md` that has no `away.json` to
+  `archive/<ts>.md` before writing the hold, and names the path (in the typed confirmation, or the
+  agent's context for Band). Before, the new hold adopted it. Such a digest is left only by hand
+  or by pruning: `back` archives the digest before it removes `away.json`.
+  When that move fails, no hold starts, the digest stays in place, and the fail-open line and
+  `errors.log` name the digest's path, so the owner knows which file to move.
+
+### Known limits
+
+- The Stop hook is unchanged: an ask the agent puts in a jam reply is not backstopped; only the
+  Band rules ask it to hold it.
+- Two Band messages pushed into one turn arrive as one prompt and are refused whole.
+- An agent holding Band's send-as-owner grant posts with the owner's `from-id` and passes the
+  owner check (the limit ledger's `review.bandOwnerIds` states).
+- Whether a Band room shows a hook `systemMessage` or the agent's final message is unobserved;
+  the live room check is a `manual` entry in `evals/manifest.json`.
 
 ## [0.6.1] - 2026-11-12
 

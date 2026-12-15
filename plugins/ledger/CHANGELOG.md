@@ -21,6 +21,19 @@ All notable changes to ledger are recorded here. The format follows
   `hooks/hooks.json` carries `modules` (the pane). `hooks/hooks.codex.json` is
   `hooks/hooks.json` without `modules`. Claude Code reads neither file.
 
+## 0.4.13 - 2026-12-09
+
+### Added
+
+- Band-delivered `@<agent> review waive <reason>` messages can waive HEAD through the
+  existing prompt hook when the sender is human and their id is in the user-level
+  `review.bandOwnerIds` list. The feature ships off (`[]`). Jo must revoke Band's
+  send-as-owner grant from agents before enabling `review.bandOwnerIds`: the envelope
+  cannot distinguish a message posted with that grant from one they typed.
+- Agent messages, question-box answers, multiple message elements, multiline bodies and
+  `review dismiss` remain refused. Transport escaping is decoded once after envelope
+  validation, preserving literal reasons and the existing placeholder rejection.
+
 ## 0.4.12 - 2026-11-24
 
 ### Added

@@ -3,11 +3,31 @@
 All notable changes to output-types are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [0.4.0] - 2026-12-14
+## [0.5.0] - 2026-12-14
 
 ### Changed
 
 - Codex support: the Stop check reads tool calls from a Codex-only tool log, recorded by `hooks/codex-tool-log.mjs`. The README's Codex section lists what is proved on Codex and the gaps Jo accepted.
+
+## 0.4.0 - 2026-12-14
+
+### Added
+
+- Block mode, off by default. `"block": true` (the boolean) in `${XDG_CONFIG_HOME:-~/.config}/output-types/config.json` turns it on; `OUTPUT_TYPES_BLOCK=off` (any case) turns it off for one session and leaves every warning on. With it on, a Stop whose final reply has a `**CLAIM**` or `**CITE**` without a receipt shape, or has no label and is long enough on its own to trip the zero-label rule (whatever labels the posted Band replies carry), gets `{ decision: "block", reason, systemMessage }`. The reason names each finding (the first 5, then `+N more`), says how to fix it, and gives both off switches; the person gets one line saying the reply was bounced. At most one block per turn: never when `stop_hook_active` is true, never when the turn has no stable key, and never twice for one key. The key is the payload's `prompt_id`, else `session_id` plus the `uuid` of the turn's opening entry in the transcript; it is never derived from the reply text. A blocking Stop skips the judge, and judge verdicts never block. SubagentStop is never blocked.
+- `hooks/output-types-band-reply-gate.mjs`, registered for `PreToolUse` with matcher `mcp__jam__jam_reply_to_message` (timeout 5). In block mode it checks a Band room reply's `text` before it is posted: the receipt check, and the zero-label rule on that one reply (it needs the transcript for the tool count). A failing reply is denied, at most once per turn, with a reason telling the agent to rewrite it and call `jam_reply_to_message` again with the same `message_id`. Outside block mode it prints nothing.
+- `lib/block.mjs`: the turn key and the once-per-turn claim. A claim is a file at `${XDG_STATE_HOME:-~/.local/state}/output-types/claims/<session>/<stop|reply>-<sha256 of the turn key, 32 hex>.json`, made with an exclusive create (`openSync(path, "wx")`), so two hooks running at once cannot both block or deny one turn; `EEXIST` means the turn was already used. A claim or a blocks.log line that cannot be written fails open (no block or deny is given without its record, and the turn stays used): an errors.log line and a `systemMessage` starting `output-types Stop failed open:` or `output-types PreToolUse failed open:`. Each block or deny adds one line to `blocks.log` beside it. Both age out under the existing 30-day prune.
+- At Stop, in every mode, the text of each `mcp__jam__jam_reply_to_message` call posted in the current turn is checked with the final reply (not calls from earlier turns, in sidechain entries, or with an error result). A finding there is named `jam_reply_to_message #N line L …`. Posted text was already sent, so it only ever warns, in block mode too. A turn with no Band call gives byte-identical output to 0.3.3.
+- `test/fixtures/cc-band-reply.jsonl`, a real Band turn with every value that could say anything replaced, made by hand with `test/fixtures/redact-band-turn.sh`, which refuses to write when a source string survives; and `test/fixtures/cc-band-pretooluse-payload.json`, a PreToolUse payload derived (not captured) from that turn and delegation's captured MCP payload. `test/fixtures/BAND-FIXTURES.md` records where each field came from.
+
+### Changed
+
+- `mcp__jam__jam_reply_to_message` and `mcp__jam__jam_no_reply` join the tools the zero-label rule does not count, beside `SendMessage` and `SubagentHandback`.
+- `nameOf(statement, source)` puts a source first when there is one; without one it is unchanged.
+
+### Not in this release
+
+- `jam_send` is not supported: no transcript on hand has a call, so its input shape is unknown.
+- Not checked live: whether a session Band runs loads plugin hooks, whether its PreToolUse payload carries `prompt_id`, and whether the model calls `jam_reply_to_message` again after a deny. `evals/manifest.json` lists this as a manual check.
 
 ## 0.3.3 - 2026-11-23
 

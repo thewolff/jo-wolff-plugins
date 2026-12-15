@@ -2,7 +2,8 @@
 // Shared by the prompt hook (`back` typed, or sent by the band's Back button through
 // `$.prompt.submit`, which runs the same hook; the item words below, typed or sent by the band).
 //
-// endHold(sessionId, env, at), under the session lock:
+// endHold(sessionId, env, at, { locked }), under the session lock (`locked`: the caller holds it,
+// as the prompt hook does for a Band `back`, which checks the room pins in the same lock):
 //   1. read away.json; null when home (nothing changes, the caller says "not away" or stays silent);
 //   2. write checklist.json, the returned digest: one row per held line and closing ask with the
 //      heading of its entry, none done, naming the archive path step 3 will use. A returned digest
@@ -19,6 +20,9 @@
 // only while `takenArchive`, the archive path step 3 was to use, does not exist); a failed step 4
 // leaves the digest archived, so the retry counts every item of a digest held since as new and
 // removes away.json. An item already open (not done) in the list is not added a second time.
+// The list's Band room pin (lib/state.mjs) is the open list's when it has one, else the hold's, on
+// every write path (fresh, merged, the retry, the hold number only): a hold released in the
+// session's own window keeps its material pinned, and unpinned material stays unpinned.
 // Under BRB_HARNESS=omp step 2 and the list are skipped: `text` is the whole digest, as in 0.5.0,
 // because OMP never routes the item words here.
 // Returns { away, at, archived, checklist, text, agentText }: `text` is the person-facing block
@@ -41,10 +45,11 @@ import { CLEAR_KEPT_INSTRUCTION, REASON_CAP, backDigestInstruction, backInstruct
  * @param {string} sessionId
  * @param {object} env
  * @param {string} at  ISO time the hold ends
+ * @param {{ locked?: boolean }} [opts]  `locked`: the caller holds the session lock
  * @returns {object|null}  null when the session was home
  */
-export function endHold(sessionId, env, at = new Date().toISOString()) {
-  return withAwayLock(sessionId, env, () => {
+export function endHold(sessionId, env, at = new Date().toISOString(), { locked = false } = {}) {
+  return underLock(sessionId, env, locked, () => {
     const away = readAway(sessionId, env);
     if (!away) return null;
     const raw = readDigest(sessionId, env);
@@ -65,12 +70,15 @@ export function endHold(sessionId, env, at = new Date().toISOString()) {
     const again = counted ? Math.min(open.taken ?? 0, entries.length) : 0;
     // Additive: an item already open (not done) in the list is not added twice.
     const openTexts = new Set((open?.items ?? []).filter((i) => !i.done).map((i) => i.text));
-    const fresh = freshChecklist({ at, hold: away.hold, since: away.since, note: away.note, archived: target ? [target] : [], items: entries.slice(again).filter((e) => !openTexts.has(e.text)) });
+    // One pin rule on every write path below: the open list's room, else the hold's.
+    const room = open?.room ?? away.room ?? null;
+    const pin = room ? { room } : {};
+    const fresh = freshChecklist({ at, hold: away.hold, since: away.since, note: away.note, archived: target ? [target] : [], items: entries.slice(again).filter((e) => !openTexts.has(e.text)), room });
     const cursor = { taken: entries.length, takenArchive: target };
     let checklist = open;
-    if (again) checklist = { ...open, hold: away.hold, archived: [...open.archived.filter((a) => existsSync(a)), ...fresh.archived], items: [...open.items, ...fresh.items], ...cursor };
+    if (again) checklist = { ...open, hold: away.hold, archived: [...open.archived.filter((a) => existsSync(a)), ...fresh.archived], items: [...open.items, ...fresh.items], ...cursor, ...pin };
     else if (fresh.items.length) checklist = { ...mergeChecklist(open, fresh), ...cursor };
-    else if (open && open.hold !== away.hold) checklist = { ...open, hold: away.hold };
+    else if (open && open.hold !== away.hold) checklist = { ...open, hold: away.hold, ...pin };
     if (checklist !== open) writeChecklist(sessionId, checklist, env);
     const archived = target ? archiveDigest(sessionId, env, at, target) : null;
     clearAway(sessionId, env);

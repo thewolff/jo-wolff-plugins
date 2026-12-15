@@ -57,6 +57,7 @@
     "profiles": null,
     "maxRounds": 3,
     "judgeCommand": null,
-    "claudexDirs": ["~/agent-scratch/{repo}"]
+    "claudexDirs": ["~/agent-scratch/{repo}"],
+    "bandOwnerIds": []
   }
 }

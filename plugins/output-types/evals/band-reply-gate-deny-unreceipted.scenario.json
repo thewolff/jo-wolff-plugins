@@ -1,0 +1,35 @@
+{
+  "$comment": "PreToolUse on mcp__jam__jam_reply_to_message in block mode: a Band reply whose **CLAIM** has no receipt is refused before it is posted, once per turn (keyed on prompt_id). stdin follows the derived payload test/fixtures/cc-band-pretooluse-payload.json (derived, not captured; see BAND-FIXTURES.md).",
+  "event": "PreToolUse",
+  "expect": "deny",
+  "reason": "before it was posted",
+  "setup": {
+    "files": {
+      "$XDG_CONFIG_HOME/output-types/config.json": "{\"block\": true}"
+    }
+  },
+  "stdin": {
+    "cwd": "${CWD}",
+    "effort": {
+      "level": "high"
+    },
+    "hook_event_name": "PreToolUse",
+    "mcp_server": {},
+    "permission_mode": "auto",
+    "prompt_id": "p-p1",
+    "scratchpad_dir": "/tmp/fixture-scratchpad",
+    "session_id": "${SESSION_ID}",
+    "tool_input": {
+      "message_id": "00000000-0000-4000-8000-000000000043",
+      "text": "Checked the handler.\n\n**CLAIM** the handler returns early on a missing id."
+    },
+    "tool_name": "mcp__jam__jam_reply_to_message",
+    "tool_use_id": "toolu_redacted021",
+    "transcript_path": "${TRANSCRIPT}"
+  },
+  "after": {
+    "exists": [
+      "$XDG_STATE_HOME/output-types/blocks.log"
+    ]
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "event": "UserPromptSubmit",
+  "expect": "systemMessage",
+  "setup": {
+    "files": {
+      "${XDG_CONFIG_HOME}/brb/config.json": "{\"bandOwnerIds\":[\"bf8aba92-abd3-4e17-a2b3-e76c9325aa30\"]}"
+    }
+  },
+  "stdin": {
+    "session_id": "${SESSION_ID}",
+    "transcript_path": "${TRANSCRIPT}",
+    "cwd": "${CWD}",
+    "hook_event_name": "UserPromptSubmit",
+    "prompt": "[INCOMING BAND MESSAGE]\nExplicitly settle this message with exactly one `jam_reply_to_message` or `jam_no_reply` action before the turn ends.\n\n<band-message id=\"11111111-1111-4111-8111-111111111111\" room=\"22222222-2222-4222-8222-222222222222\" queued-at-ms=\"1796951161541\" from=\"jdwolff85\" from-id=\"bf8aba92-abd3-4e17-a2b3-e76c9325aa30\" from-type=\"human\" audience=\"addressed\">\nbrb @jdwolff85/delivery-manager\n</band-message>\n"
+  },
+  "reason": "jam_reply_to_message",
+  "after": {
+    "exists": [
+      "$XDG_STATE_HOME/brb/${SESSION_ID}/away.json"
+    ],
+    "commands": [
+      "grep -q '\"room\":\"22222222-2222-4222-8222-222222222222\"' \"$XDG_STATE_HOME/brb/${SESSION_ID}/away.json\""
+    ]
+  }
+}
