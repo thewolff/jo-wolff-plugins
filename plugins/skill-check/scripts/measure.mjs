@@ -19,7 +19,8 @@
 //                 unobserved-inject); the primary metric (share of usable checked Band turns,
 //                 exempt-notools left out, that pass), labelled `(partial)` with a reason line when
 //                 coverage is incomplete or unknown (transcripts absent, parse failed, or Codex,
-//                 which has no independent count) or a checked turn lacks a usable verdict; Skill calls from
+//                 which has no independent count) or a checked turn lacks a usable verdict
+//                 (missing, malformed, unchecked, or unobserved-inject; pending is left out); Skill calls from
 //                 verdict `invoked`; declarations by source and order; recorded blocks (an upper
 //                 bound on emitted) and block-unrecorded; orphans (a verdict or block with no marker)
 // --sample <verdict> <n> then prints n random usable verdicts of that kind with the declared line,
@@ -284,10 +285,14 @@ export function report(opts, env = process.env) {
     const observed = gaps + classes.usable;
     const bandUsable = usable.filter((t) => t.marker.band === true && t.verdict.verdict !== "exempt-notools");
     const passed = bandUsable.filter((t) => PASSES.has(t.verdict.verdict)).length;
-    const partial = gaps > 0 || (harness === "claude" && incomplete !== null) || unknownWhy !== null;
+    // Pending turns are left out on purpose: they are inside --pending-minutes, their Stop may not
+    // have run yet, and counting them would mark every report taken during use partial.
+    const injectGaps = classes["unobserved-inject"];
+    const partial = gaps > 0 || injectGaps > 0 || (harness === "claude" && incomplete !== null) || unknownWhy !== null;
     lines.push(`primary${partial ? " (partial)" : ""}: ${passed} of ${bandUsable.length} usable checked Band turns pass (${pct(passed, bandUsable.length)})`);
     if (unknownWhy) lines.push(`partial: coverage unknown (${unknownWhy}), so turns with no marker cannot be counted`);
     if (gaps > 0) lines.push(`partial: ${gaps} of ${observed} observed checked turns lack a usable verdict (missing ${classes.missing}, malformed ${classes.malformed}, unchecked ${classes.unchecked})`);
+    if (injectGaps > 0) lines.push(`partial: ${injectGaps} checked turns ran in inject mode, which records no verdict, so they lack verdict coverage (unobserved-inject ${injectGaps})`);
     const invoked = usable.flatMap((t) => (Array.isArray(t.verdict.invoked) ? t.verdict.invoked : []));
     lines.push(`Skill calls: ${invoked.length} (from verdict invoked)`);
     if (harness === "claude") lines.push(`Skill calls in transcripts (Band sessions, baseline tally): ${tx.skills}`);

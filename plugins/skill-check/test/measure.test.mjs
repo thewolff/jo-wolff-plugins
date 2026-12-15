@@ -131,7 +131,7 @@ test("no transcripts at all: the primary figure is partial, never an unqualified
   assert.match(m.out, /^partial: coverage unknown \(transcripts absent\), /m);
 });
 
-test("verdict coverage classes: missing, malformed, malformed, pending, unobserved-inject; the first three make the metric partial", () => {
+test("verdict coverage classes: missing, malformed, malformed, pending, unobserved-inject; all but pending make the metric partial", () => {
   const { env } = box();
   transcript(env, "a", bandTurn());
   marker(env, "s", "old", { minAgo: 120 });
@@ -146,6 +146,35 @@ test("verdict coverage classes: missing, malformed, malformed, pending, unobserv
   assert.equal(m.status, 0, m.stderr);
   assert.match(m.out, /^verdict coverage: usable 0, missing 1, malformed 2, unchecked 0, pending 1, unobserved-inject 1$/m);
   assert.match(m.out, /^partial: 3 of 3 observed checked turns lack a usable verdict \(missing 1, malformed 2, unchecked 0\)$/m);
+  assert.match(m.out, /^partial: 1 checked turns ran in inject mode, which records no verdict, so they lack verdict coverage \(unobserved-inject 1\)$/m);
+});
+
+test("mixed observe and inject: one passing observed turn plus inject-only turns is partial, never an unqualified 100%", () => {
+  const { env } = box();
+  for (const [i, min] of [30, 60, 90].entries()) transcript(env, `s${i}`, bandTurn(DERIVED["text-statement-first"]()), { minAgo: min });
+  marker(env, "s0", "p0");
+  verdict(env, "s0", "p0", PASS_NONE);
+  marker(env, "s1", "p1", { minAgo: 60, mode: "inject" });
+  marker(env, "s2", "p2", { minAgo: 90, mode: "inject" });
+  const m = measure(env, ["--hours", "7"]);
+  assert.equal(m.status, 0, m.stderr);
+  assert.doesNotMatch(m.out, /INCOMPLETE COVERAGE|coverage: unknown/);
+  assert.match(m.out, /^verdict coverage: usable 1, missing 0, malformed 0, unchecked 0, pending 0, unobserved-inject 2$/m);
+  assert.match(m.out, /^primary \(partial\): 1 of 1 usable checked Band turns pass \(100%\)$/m);
+  assert.match(m.out, /^partial: 2 checked turns ran in inject mode, which records no verdict, so they lack verdict coverage \(unobserved-inject 2\)$/m);
+  assert.doesNotMatch(m.out, /^primary: /m);
+});
+
+test("a pending turn alone leaves the primary figure unqualified", () => {
+  const { env } = box();
+  for (const [i, min] of [30, 5].entries()) transcript(env, `s${i}`, bandTurn(DERIVED["text-statement-first"]()), { minAgo: min });
+  marker(env, "s0", "p0");
+  verdict(env, "s0", "p0", PASS_NONE);
+  marker(env, "s1", "p1", { minAgo: 5 });
+  const m = measure(env, ["--hours", "7"]);
+  assert.equal(m.status, 0, m.stderr);
+  assert.match(m.out, /^verdict coverage: usable 1, missing 0, malformed 0, unchecked 0, pending 1, unobserved-inject 0$/m);
+  assert.match(m.out, /^primary: 1 of 1 usable checked Band turns pass \(100%\)$/m);
 });
 
 test("unchecked verdicts are counted per reason; recorded blocks and block-unrecorded are counted; orphans counted", () => {
