@@ -30,6 +30,7 @@ release; versions live there and in each plugin's `.claude-plugin/plugin.json`, 
 | [continuity](plugins/continuity/README.md) | Keep a long session's state across compaction: ask the agent for a handoff and block one stop until it writes one, snapshot the session before compaction, restore it after, and say if saving works. |
 | [brb](plugins/brb/README.md) | Type brb and walk away: the agent keeps working, its questions wait in a digest, and only an on-fire problem reaches you. Claude Code hides its output meanwhile. Type back to get what was held. |
 | [coordinator](plugins/coordinator/README.md) | Habits for a session that coordinates other sessions and subagents: briefing, checking what comes back, relaying the owner's decisions, and keeping a record. |
+| [skill-check](plugins/skill-check/README.md) | Asks the agent to name the skills that apply before it works, and records whether it did. |
 
 ## Install
 

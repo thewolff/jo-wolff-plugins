@@ -73,6 +73,11 @@
       "name": "coordinator",
       "source": "./plugins/coordinator",
       "description": "Habits for a session that coordinates other sessions and subagents: briefing, checking what comes back, relaying the owner's decisions, and keeping a record."
+    },
+    {
+      "name": "skill-check",
+      "source": "./plugins/skill-check",
+      "description": "Asks the agent to name the skills that apply before it works, and records whether it did."
     }
   ]
 }
