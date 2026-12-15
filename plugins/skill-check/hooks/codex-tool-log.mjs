@@ -17,7 +17,7 @@
 
 import { invokedDirectly, runHook } from "../lib/hook-runner.mjs";
 import { cleanToolLogs, harnessOf, recordToolCall } from "../lib/harness.mjs";
-import { readConfig } from "../lib/config.mjs";
+import { offBeforeStdin, readConfig } from "../lib/config.mjs";
 import { PLUGIN } from "../lib/records.mjs";
 
 export function handle(input, { env }) {
@@ -35,4 +35,6 @@ export function handle(input, { env }) {
   return null;
 }
 
-if (invokedDirectly(import.meta.url)) runHook("codex-tool-log", import.meta.url, { plugin: PLUGIN, quiet: true });
+// Off is checked before the runner reads stdin, so a malformed payload under off prints and logs
+// nothing (SC-R3); lib/hook-runner.mjs stays a verbatim copy of plugin-kit's runner.
+if (invokedDirectly(import.meta.url) && !offBeforeStdin(process.env)) runHook("codex-tool-log", import.meta.url, { plugin: PLUGIN, quiet: true });

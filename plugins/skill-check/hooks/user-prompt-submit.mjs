@@ -23,7 +23,7 @@
 
 import { logError, runHook, invokedDirectly } from "../lib/hook-runner.mjs";
 import { codexOutput, codexRunOptions, harnessOf, recordPrompt } from "../lib/harness.mjs";
-import { readConfig } from "../lib/config.mjs";
+import { offBeforeStdin, readConfig } from "../lib/config.mjs";
 import { PLUGIN, createRecord, turnKeyOf } from "../lib/records.mjs";
 import { classify } from "../lib/trivial.mjs";
 import { INJECT_TEXT, failedOpen } from "../lib/text.mjs";
@@ -75,4 +75,6 @@ export function handle(input, { env = process.env } = {}) {
   return harness === "codex" ? codexOutput(EVENT, out) : out;
 }
 
-if (invokedDirectly(import.meta.url)) runHook(EVENT, import.meta.url, { plugin: PLUGIN, quiet: false, ...codexRunOptions(EVENT) });
+// Off is checked before the runner reads stdin, so a malformed payload under off prints and logs
+// nothing (SC-R3); lib/hook-runner.mjs stays a verbatim copy of plugin-kit's runner.
+if (invokedDirectly(import.meta.url) && !offBeforeStdin(process.env)) runHook(EVENT, import.meta.url, { plugin: PLUGIN, quiet: false, ...codexRunOptions(EVENT) });

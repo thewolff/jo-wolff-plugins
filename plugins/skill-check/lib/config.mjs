@@ -58,3 +58,16 @@ export function readConfig(env = process.env) {
   if (errors.length) out.error = errors.join("; ");
   return out;
 }
+
+/**
+ * Whether the plugin is off, decided before any hook reads stdin (inspection round 2, SC-R3):
+ * an entry point that gets true exits 0 without running lib/hook-runner.mjs, so malformed stdin
+ * under off prints nothing and logs nothing. Never throws; anything unexpected means not off.
+ */
+export function offBeforeStdin(env = process.env) {
+  try {
+    return readConfig(env).mode === "off";
+  } catch {
+    return false;
+  }
+}
