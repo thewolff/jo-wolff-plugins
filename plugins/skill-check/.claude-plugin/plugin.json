@@ -7,7 +7,7 @@
   "repository": "https://github.com/thewolff/jo-wolff-plugins",
   "keywords": ["agents", "hooks"],
   "state": [
-    { "path": "$XDG_STATE_HOME/skill-check", "retentionDays": 30, "prune": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/prune.mjs\" --days 30" },
+    { "path": "$XDG_STATE_HOME/skill-check", "retentionDays": 30, "prune": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/prune.mjs\"" },
     { "path": "$XDG_CONFIG_HOME/skill-check/config.json", "kind": "file", "retentionDays": null, "prune": null }
   ]
 }
