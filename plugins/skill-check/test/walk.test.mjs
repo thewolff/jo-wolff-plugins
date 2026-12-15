@@ -1,0 +1,150 @@
+// test/walk.test.mjs — lib/walk.mjs, the one-pass turn walk, on the captured Band turn
+// (fixtures/cc-band-reply.jsonl), the captured ask-graham turn
+// (fixtures/claude-code/new-idea.transcript.jsonl, from plugins/ask-graham/fixtures/claude-code)
+// and the DERIVED transcripts of test/derive.mjs.
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { readSession, toolCallsOf, turnStartIndex } from "../lib/transcript.mjs";
+import { skillNameOf, verdictOf, walkClaude } from "../lib/walk.mjs";
+import { DERIVED, captured, writeTranscript } from "./derive.mjs";
+import { FIXTURES } from "./helpers.mjs";
+
+const walkOf = (entries) => walkClaude({ entries, whole: true });
+const pick = (w, keys) => Object.fromEntries(keys.map((k) => [k, w[k]]));
+const ORDERS = ["declared", "invoked", "statementOrder", "skillOrder"];
+
+/** The self-check: every canonical call classified exactly once. */
+function assertSelfCheck(entries, w) {
+  const turn = entries.slice(turnStartIndex(entries) + 1);
+  assert.equal(w.counts.work + w.counts.invoked + w.counts.ignored, toolCallsOf(turn).length);
+  assert.equal(w.counts.work, w.work);
+}
+
+test("captured Band turn: work 8, no declaration, no invocation; verdict fail at minToolCalls 1", () => {
+  const entries = captured();
+  const w = walkOf(entries);
+  assert.deepEqual([w.work, w.declared, w.invoked, w.firstSkill, w.statementOrder, w.skillOrder, w.order], [8, null, [], null, "-", "-", "-"]);
+  assert.deepEqual(w.firstWork, { turnOffset: 8, partIndex: 0, entryUuid: entries[8].uuid });
+  assert.equal(w.openerUuid, entries[0].uuid);
+  assert.equal(verdictOf(w, 1), "fail");
+  assert.equal(verdictOf(w, 9), "exempt-notools");
+  assertSelfCheck(entries, w);
+});
+
+test("captured ask-graham turn: invoked is the Skill call", () => {
+  const s = readSession(join(FIXTURES, "claude-code", "new-idea.transcript.jsonl"));
+  const w = walkClaude(s);
+  assert.deepEqual(w.invoked, [{ name: "ask-graham:ask-graham", via: "skill-tool" }]);
+  assert.equal(w.skillOrder, "before");
+  assert.equal(verdictOf(w, 1), "pass-skill");
+  assertSelfCheck(s.entries, w);
+});
+
+test("band-statement-first (SC-008): the earlier reply wins over the later text", () => {
+  const e = DERIVED["band-statement-first"]();
+  const w = walkOf(e);
+  assert.deepEqual(w.declared.names, ["research"]);
+  assert.deepEqual([w.declared.none, w.declared.source, w.declared.text], [false, "band-reply", "Skills: research"]);
+  assert.deepEqual(pick(w, ORDERS.slice(1)), { invoked: [], statementOrder: "before", skillOrder: "-" });
+  assert.equal(w.order, "before");
+  assert.equal(verdictOf(w, 1), "pass-statement");
+  assertSelfCheck(e, w);
+});
+
+test("text-statement-first: the earlier text wins over the later reply", () => {
+  const e = DERIVED["text-statement-first"]();
+  const w = walkOf(e);
+  assert.deepEqual([w.declared.none, w.declared.names, w.declared.source, w.statementOrder], [true, [], "assistant-text", "before"]);
+  assert.equal(verdictOf(w, 1), "pass-none");
+  assertSelfCheck(e, w);
+});
+
+test("dup-work-at-threshold (SC-012): one call written twice is one call", () => {
+  const e = DERIVED["dup-work-at-threshold"]();
+  const w = walkOf(e);
+  assert.equal(w.work, 1);
+  assert.deepEqual(w.firstWork, { turnOffset: 1, partIndex: 0, entryUuid: e[1].uuid });
+  assert.equal(verdictOf(w, 2), "exempt-notools");
+  assert.equal(verdictOf(w, 1), "fail");
+  assertSelfCheck(e, w);
+});
+
+test("dup-skill (SC-012): one invocation per distinct id, firstSkill at the first occurrence", () => {
+  const e = DERIVED["dup-skill"]();
+  const w = walkOf(e);
+  assert.deepEqual(w.invoked, [{ name: "research", via: "skill-tool" }, { name: "research", via: "skill-tool" }]);
+  assert.deepEqual(w.firstSkill, { turnOffset: 1, partIndex: 0, entryUuid: e[1].uuid });
+  assertSelfCheck(e, w);
+});
+
+test("dup-band-reply (SC-012): the declaration sits at the first occurrence", () => {
+  const e = DERIVED["dup-band-reply"]();
+  const w = walkOf(e);
+  assert.deepEqual(w.declared.pos, { turnOffset: 1, partIndex: 0, entryUuid: e[1].uuid });
+  assert.deepEqual([w.declared.names, w.statementOrder, w.work], [["research"], "before", 1]);
+  assertSelfCheck(e, w);
+});
+
+test("denied-band-reply: a reply with an error result does not count; the posted one after the work does", () => {
+  const e = DERIVED["denied-band-reply"]();
+  const w = walkOf(e);
+  assert.deepEqual([w.declared.names, w.declared.source, w.statementOrder], [["code-review"], "band-reply", "after"]);
+  assertSelfCheck(e, w);
+});
+
+test("no-id-part adds no work; string-content is one text part", () => {
+  const a = walkOf(DERIVED["no-id-part"]());
+  assert.deepEqual([a.work, a.firstWork, a.counts], [0, null, { work: 0, invoked: 0, ignored: 0 }]);
+  assert.equal(verdictOf(a, 1), "exempt-notools");
+  const e = DERIVED["string-content"]();
+  const b = walkOf(e);
+  assert.deepEqual([b.declared.none, b.declared.pos, b.statementOrder], [true, { turnOffset: 1, partIndex: 0, entryUuid: e[1].uuid }, "before"]);
+});
+
+test("read-skill-file: a Read of a SKILL.md whose result shows `name:` is an invocation; with an error it is work", () => {
+  const e = DERIVED["read-skill-file"]();
+  const w = walkOf(e);
+  assert.deepEqual([w.invoked, w.work, w.skillOrder], [[{ name: "research", via: "read" }], 1, "before"]);
+  assertSelfCheck(e, w);
+  const bad = walkOf(DERIVED["read-skill-file-error"]());
+  assert.deepEqual([bad.invoked, bad.work], [[], 1]);
+});
+
+test("skill-and-statement (SC-007): pass-skill keeps its declaration; both orders after", () => {
+  const e = DERIVED["skill-and-statement"]();
+  const w = walkOf(e);
+  assert.deepEqual(w.invoked, [{ name: "research", via: "skill-tool" }]);
+  assert.deepEqual([w.declared.names, w.statementOrder, w.skillOrder, w.order], [["research", "tdd"], "after", "after", "after"]);
+  assert.equal(verdictOf(w, 1), "pass-skill");
+  assertSelfCheck(e, w);
+});
+
+test("a Skill part without a usable input.skill is neither an invocation nor work", () => {
+  const [opener] = captured();
+  const e = [opener, { type: "assistant", uuid: "x1", message: { content: [{ type: "tool_use", id: "s1", name: "Skill", input: { skill: "" } }] } }];
+  const w = walkOf(e);
+  assert.deepEqual([w.invoked, w.work, w.counts.ignored], [[], 0, 1]);
+});
+
+test("no turn opener, or no session → unchecked no-turn", () => {
+  assert.deepEqual(walkClaude(null), { unchecked: "no-turn" });
+  assert.deepEqual(walkClaude({ entries: [{ type: "assistant", message: { content: [] } }], whole: true }), { unchecked: "no-turn" });
+  assert.equal(verdictOf({ unchecked: "no-turn" }, 1), "unchecked");
+});
+
+test("a torn file: torn lines are skipped, nothing throws", () => {
+  const p = writeTranscript(captured());
+  const s = readSession(p);
+  s.entries.push({ type: "assistant", message: { content: [null, 3, { type: "tool_use", id: 5 }, { type: "text", text: 7 }] } });
+  assert.doesNotThrow(() => walkClaude(s));
+});
+
+test("skillNameOf: the frontmatter name, with or without the Read prefix; none outside the frontmatter", () => {
+  assert.equal(skillNameOf("1\t---\n2\tname: research\n3\t---\n"), "research");
+  assert.equal(skillNameOf("---\nname: ask-graham\ndescription: x\n---\nbody"), "ask-graham");
+  assert.equal(skillNameOf("50\tsome text\n51\tname: not-frontmatter\n"), null);
+  assert.equal(skillNameOf("cat: /x/SKILL.md: No such file or directory"), null);
+  assert.equal(skillNameOf(""), null);
+});
