@@ -25,10 +25,28 @@
 // opener in it. verdictOf(walk, minToolCalls) → the verdict, first match wins: unchecked,
 // exempt-notools, pass-skill, pass-none, pass-statement, fail.
 //
+// Codex (PLAN.md 3.2b): codexWalk runs the same walk over the turn's calls from skill-check's
+// Codex tool log, in toolHistory's order (oldest first, first line per tool_use_id), then
+// last_assistant_message as one more text source positioned `end`. A skill load there is a Bash
+// call that lib/harness.mjs plainFileRead accepts as a plain read of one `…/SKILL.md`, not
+// truncated, whose own recorded result shows the frontmatter `name:` (ask-graham's merged rule,
+// widened to any skill). Before any negative verdict the history must be trusted; the first
+// failing check makes the verdict unchecked with its reason: log-missing, log-incomplete (an
+// `.incomplete` marker line timed at or after this turn's prompt, or one that does not parse),
+// turn-start-missing (no prompt line for this turn), record-truncated (a fail-shaped turn with a
+// truncated call), reply-shape-unknown (a fail-shaped turn with an mcp__jam__ call that is not a
+// known Band tool). CODEX_DETECTORS_CONFIRMED stays false until the live captures of a Codex skill
+// read and a Codex Band reply exist (plan task 8); while false, a Codex fail never blocks.
+//
 // How it fails: nothing here throws on content; a part of the wrong shape is skipped.
 
 import { DEFAULT_IGNORE_TOOLS, isTurnStart, toolCallsOf, turnStartIndex } from "./transcript.mjs";
 import { findStatement } from "./statement.mjs";
+import { plainFileRead, shellCommand } from "./harness.mjs";
+
+/** Whether the Codex skill-load and Band-reply detectors are confirmed by captures (plan task 8). */
+export const CODEX_DETECTORS_CONFIRMED = false;
+const KNOWN_JAM = new Set(["mcp__jam__jam_reply_to_message", "mcp__jam__jam_no_reply"]);
 
 export const BAND_REPLY_TOOL = "mcp__jam__jam_reply_to_message";
 export const VERDICTS = Object.freeze(["unchecked", "exempt-notools", "pass-skill", "pass-none", "pass-statement", "fail"]);
@@ -158,6 +176,58 @@ export function walkClaude(session) {
   const w = walkItems(items, { skillLoad: claudeSkillLoad });
   const opener = entries[start].uuid;
   return { ...w, openerUuid: typeof opener === "string" ? opener : null };
+}
+
+/** Codex: a plain one-file read of a `…/SKILL.md`, not truncated, whose own result shows `name:`. */
+function codexSkillLoad(call) {
+  if (call.truncated) return null;
+  const path = plainFileRead(shellCommand({ tool_name: call.name, tool_input: call.input }));
+  if (!path || !path.endsWith("/SKILL.md")) return null;
+  const name = skillNameOf(call.result?.text);
+  return name ? { name, via: "shell-read" } : null;
+}
+
+/**
+ * Whether an `.incomplete` marker taints a turn whose prompt was recorded at `promptTs`: null text
+ * (no marker) never does; a line that does not start with an ISO time, or one timed at or after
+ * the prompt, does. `text` is the marker's content, or undefined when it exists but cannot be read.
+ */
+export function incompleteTaints(text, promptTs) {
+  if (text === null) return false;
+  if (typeof text !== "string") return true;
+  const start = Date.parse(promptTs ?? "");
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    const at = Date.parse(line.split(" ")[0]);
+    if (!Number.isFinite(at) || !Number.isFinite(start) || at >= start) return true;
+  }
+  return false;
+}
+
+/**
+ * The Codex turn walk: { calls, prompts } from toolHistory / promptHistory (null when no readable
+ * log), `incomplete` the marker text (null none, undefined unreadable), the turn id, the
+ * last_assistant_message and minToolCalls. Returns the walk, or { unchecked: <reason> }.
+ */
+export function codexWalk({ calls, prompts, incomplete = null, turnId, lastMessage, minToolCalls }) {
+  if (calls === null && prompts === null) return { unchecked: "log-missing" };
+  const opened = (prompts ?? []).find((p) => p.turn_id === turnId);
+  if (incompleteTaints(incomplete, opened?.ts)) return { unchecked: "log-incomplete" };
+  if (!opened) return { unchecked: "turn-start-missing" };
+  const turnCalls = (calls ?? []).filter((c) => c.turn_id === turnId);
+  const items = turnCalls.map((c, i) => ({
+    kind: "call",
+    call: { id: c.tool_use_id, name: c.tool_name, input: c.tool_input && typeof c.tool_input === "object" ? c.tool_input : {}, result: { text: c.response_text ?? "", isError: false }, truncated: c.truncated === true },
+    pos: { turnOffset: i + 1, partIndex: 0, entryUuid: c.tool_use_id },
+    posted: true,
+  }));
+  if (typeof lastMessage === "string") items.push({ kind: "text", text: lastMessage, pos: { end: true } });
+  const w = { ...walkItems(items, { skillLoad: codexSkillLoad }), openerUuid: null };
+  if (verdictOf(w, minToolCalls) === "fail") {
+    if (turnCalls.some((c) => c.truncated === true)) return { unchecked: "record-truncated" };
+    if (turnCalls.some((c) => /^mcp__jam__/.test(c.tool_name) && !KNOWN_JAM.has(c.tool_name))) return { unchecked: "reply-shape-unknown" };
+  }
+  return w;
 }
 
 export function verdictOf(walk, minToolCalls) {

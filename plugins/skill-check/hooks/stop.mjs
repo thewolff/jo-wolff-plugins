@@ -23,14 +23,23 @@
 // before the block is printed, so a deadline between the two leaves a recorded block that was not
 // emitted (scripts/measure.mjs reports recorded blocks as an upper bound).
 //
-// handle(input, { env, io }) — `io` replaces the record writer and reader in tests.
+// On Codex (PLUGIN_ROOT set): the turn key is `turn:<turn_id>`; the walk reads skill-check's own
+// Codex tool log and last_assistant_message (lib/walk.mjs codexWalk), with the history
+// completeness checks first; a block prints as exit 2 with the reason on stderr
+// (lib/harness.mjs codexRunOptions). Until lib/walk.mjs CODEX_DETECTORS_CONFIRMED is true, a Codex
+// fail is recorded but never blocks.
+//
+// handle(input, { env, io, codexDetectorsConfirmed }) — `io` replaces the record writer and
+// reader, and codexDetectorsConfirmed the constant, in tests only.
 
 import { logError, runHook, invokedDirectly } from "../lib/hook-runner.mjs";
-import { codexRunOptions, harnessOf } from "../lib/harness.mjs";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { codexRunOptions, harnessOf, promptHistory, toolHistory, toolLogDir, toolLogIncomplete } from "../lib/harness.mjs";
 import { readConfig } from "../lib/config.mjs";
 import { PLUGIN, createRecord, readRecord, turnKeyOf } from "../lib/records.mjs";
 import { readSession } from "../lib/transcript.mjs";
-import { verdictOf, walkClaude } from "../lib/walk.mjs";
+import { CODEX_DETECTORS_CONFIRMED, codexWalk, verdictOf, walkClaude } from "../lib/walk.mjs";
 import { blockReason, failedOpen } from "../lib/text.mjs";
 
 const EVENT = "Stop";
@@ -41,7 +50,28 @@ function claudeWalk(input) {
   return walkClaude(readSession(input.transcript_path));
 }
 
-export function handle(input, { env = process.env, io = {} } = {}) {
+/** The turn's walk on Codex: skill-check's own tool log plus last_assistant_message (lib/walk.mjs codexWalk). */
+function codexTurnWalk(input, env, minToolCalls) {
+  const session = input.session_id;
+  let incomplete = null;
+  if (toolLogIncomplete(PLUGIN, session, env)) {
+    try {
+      incomplete = readFileSync(join(toolLogDir(PLUGIN, env), `${session}.incomplete`), "utf8");
+    } catch {
+      incomplete = undefined;
+    }
+  }
+  return codexWalk({
+    calls: toolHistory(PLUGIN, session, { env }),
+    prompts: promptHistory(PLUGIN, session, { env }),
+    incomplete,
+    turnId: input.turn_id,
+    lastMessage: typeof input.last_assistant_message === "string" ? input.last_assistant_message : null,
+    minToolCalls,
+  });
+}
+
+export function handle(input, { env = process.env, io = {}, codexDetectorsConfirmed = CODEX_DETECTORS_CONFIRMED } = {}) {
   const create = io.createRecord ?? createRecord;
   const read = io.readRecord ?? readRecord;
   const cfg = readConfig(env);
@@ -55,7 +85,7 @@ export function handle(input, { env = process.env, io = {} } = {}) {
   if (!marker || marker.malformed || marker.status !== "checked") return null;
   if (input.stop_hook_active === true) return null;
 
-  const walk = claudeWalk(input);
+  const walk = harness === "codex" ? codexTurnWalk(input, env, cfg.minToolCalls) : claudeWalk(input);
   const verdict = verdictOf(walk, cfg.minToolCalls);
   const record = {
     session: typeof session === "string" ? session : null,
@@ -78,6 +108,7 @@ export function handle(input, { env = process.env, io = {} } = {}) {
     return { systemMessage: failedOpen(EVENT, "could not record the verdict") };
   }
   if (verdict !== "fail" || cfg.mode !== "block") return null;
+  if (harness === "codex" && !codexDetectorsConfirmed) return null;
   const b = create(env, session, key, "block", { session: record.session, promptId: record.promptId, at: new Date().toISOString(), work: walk.work });
   if (b === "exists") return null;
   if (b !== "created") {

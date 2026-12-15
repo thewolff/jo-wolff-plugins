@@ -1,0 +1,6 @@
+{
+  "name": "skill-check",
+  "version": "0.1.0",
+  "description": "Asks the agent to name the skills that apply before it works, and records whether it did.",
+  "hooks": "./hooks/hooks.codex.json"
+}
