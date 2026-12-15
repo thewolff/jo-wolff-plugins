@@ -246,18 +246,21 @@ function commandEnd(line) {
 }
 
 /**
- * True when a line holds a command with `→`/`->` output after it on the same line or opening the next
- * one, or with an output word and its output quoted in code right after it on the same line
- * (`` `npm test` printed `tests 134` ``). An output word with unquoted output is not enough.
+ * True when a line holds a command followed by its output: `→`/`->` after it on the same line or
+ * opening the next one; an output word later on the same line with the output quoted in code or in
+ * double quotes after it, words allowed between (`` `npm test` printed the count, `tests 134` ``);
+ * "printed nothing", "no output", "exited N" or "exit code N" after it on the same line; or a next
+ * line opening `Output:` or `Result:` that carries quoted output or a number. An output word with
+ * unquoted output is not enough.
  */
 function commandPair(text) {
   const lines = text.split("\n");
   for (let i = 0; i < lines.length; i++) {
     const end = commandEnd(lines[i]);
     if (end === -1) continue;
-    if (ARROW.test(lines[i].slice(end))) return true;
-    if (QUOTED_OUTPUT.test(lines[i].slice(end))) return true;
-    if (i + 1 < lines.length && ARROW_LINE.test(lines[i + 1])) return true;
+    const rest = lines[i].slice(end);
+    if (ARROW.test(rest) || LATER_OUTPUT.test(rest) || NO_OUTPUT.test(rest)) return true;
+    if (i + 1 < lines.length && (ARROW_LINE.test(lines[i + 1]) || OUTPUT_LINE.test(lines[i + 1]))) return true;
   }
   return false;
 }
@@ -635,8 +638,20 @@ const OUTPUT_MARK = new RegExp(OUTPUT_WORDS, "i");
  * "`a` with `b`". Never "then" or ";", after which the next span is read as a command again.
  */
 const LIST_JOIN = /^\s*,?\s*(?:(?:and|or|plus|with)\s+)?$/i;
-/** After a command span: words or other spans, an output word, and the output quoted in code (commandPair). */
-const QUOTED_OUTPUT = new RegExp(String.raw`^(?:[^\x60]|\x60[^\x60\n]*\x60)*?(?:${OUTPUT_WORDS})[ \t]*:?[ \t]*\x60[^\x60\n]+\x60`, "i");
+/**
+ * commandPair only: the output words above plus four seen in real receipts ("ends with `x`",
+ * "has `x`", "finished with no conflicts … `x`", "answered `x`"). Kept out of OUTPUT_WORDS so the
+ * command reading in commandsIn is unchanged.
+ */
+const PAIR_OUTPUT_WORDS = String.raw`${OUTPUT_WORDS}|\b(?:has|ends with|finished with|answered)\b`;
+/** Quoted output: a code span, or a non-empty double-quoted string (straight or curly quotes). */
+const OUTPUT_ITEM = String.raw`(?:\x60[^\x60\n]+\x60|"[^"\n]+"|“[^”\n]+”)`;
+/** After a command, on its line: an output word, then (with any words between) quoted output (commandPair). */
+const LATER_OUTPUT = new RegExp(String.raw`(?:${PAIR_OUTPUT_WORDS})[^\n]*?${OUTPUT_ITEM}`, "i");
+/** After a command, on its line: an explicit report that it printed nothing, or its exit code (commandPair). */
+const NO_OUTPUT = /\b(?:printed|prints) nothing\b|\bno output\b|\bexited \d+\b|\bexit code \d+\b/i;
+/** A line opening `Output:` or `Result:` (after list or quote markers) that carries quoted output or a number. */
+const OUTPUT_LINE = new RegExp(String.raw`^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+|>[ \t]*)*(?:\*\*)?(?:output|result)(?:\*\*)?[ \t]*:.*?(?:${OUTPUT_ITEM}|\d)`, "i");
 
 /** A fence opener whose info string names a shell. */
 const SHELL_FENCE = /^[ \t]*(?:`{3,}|~{3,})[ \t]*(?:sh|bash|zsh|shell|console|shellsession)\b/i;
