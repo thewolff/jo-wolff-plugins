@@ -19,7 +19,8 @@ All notable changes to ledger are recorded here. The format follows
 - The review prompt now states how to report nothing found: `PASS` on the first line, then only
   lines starting `Not checked:` for what the reviewer could not check. Such a reply is recorded as
   `pass-with-nits` with one nit holding those lines. A lone `PASS` is recorded as before. Any
-  other text after `PASS`, and an all-clear written as prose, is still one `should` finding.
+  other reply is read as before: numbered findings keep their severity, and prose with no numbered
+  finding, an all-clear included, is one `should` finding.
 
 ## [0.5.1] - 2026-12-16
 

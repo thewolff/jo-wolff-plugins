@@ -303,7 +303,7 @@ test("severity parsing: tagged, untagged and mixed items; nits only is pass-with
 });
 
 // 0.5.2: an all-clear may list what the reviewer could not check, each line starting "Not checked:".
-// Anything else after PASS, and any prose all-clear, stays one should finding with the reply kept.
+// Any other reply is read as before: numbered findings keep their severity, prose is one should.
 test("all-clear: PASS then only Not checked: lines is pass-with-nits with one nit holding those lines", async () => {
   const { parseReply } = await import("../lib/review/common.mjs");
   const one = parseReply("PASS\nNot checked: the migration against a real database.");
@@ -318,7 +318,7 @@ test("all-clear: PASS then only Not checked: lines is pass-with-nits with one ni
 
 test("all-clear: the prompt's last line states the all-clear format", async () => {
   const { PROMPT } = await import("../lib/review/common.mjs");
-  assert.equal(PROMPT.split("\n").at(-1), 'If you find nothing worth fixing, the first line of your reply is the single word PASS. After it, the only thing allowed is what you could not check, each on its own line starting with "Not checked:". Any other text is recorded as a finding and blocks the change.');
+  assert.equal(PROMPT.split("\n").at(-1), 'If you find nothing worth fixing, the first line of your reply is the single word PASS. After it, the only thing allowed is what you could not check, each on its own line starting with "Not checked:". Any other text is recorded as a finding.');
 });
 
 test("all-clear: a lone PASS is unchanged", async () => {
@@ -338,6 +338,10 @@ test("all-clear: PASS followed by any other line stays a finding", async () => {
   const numbered = parseReply("PASS\n1. [blocking] x");
   assert.equal(numbered.verdict, "findings");
   assert.deepEqual(numbered.items, [{ severity: "blocking", text: "x" }]);
+  // A numbered finding keeps its own severity after PASS: a tagged nit is still only a nit.
+  const nit = parseReply("PASS\n1. [nit] api.js:40 needs a comment.");
+  assert.equal(nit.verdict, "pass-with-nits");
+  assert.deepEqual(nit.items, [{ severity: "nit", text: "api.js:40 needs a comment." }]);
 });
 
 test("all-clear: prose all-clears and prose findings stay one should finding, as before", async () => {
