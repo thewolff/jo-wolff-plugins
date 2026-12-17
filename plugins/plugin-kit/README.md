@@ -451,7 +451,7 @@ Known limits:
 
 ## Changes in 0.5.1
 
-Fix: the live canary scrubs the bare `PLUGIN_KIT` key and `PLUGIN_ROOT` from the environment it hands to hooks and sessions, as it already did `PLUGIN_KIT_*`. `lib/live-run.mjs` is also the copy `new-plugin.mjs` writes into every scaffolded plugin, so new plugins start with the fix. See [CHANGELOG.md](CHANGELOG.md).
+Fix: the live canary scrubs the bare `PLUGIN_KIT` key and `PLUGIN_ROOT` from the environment it hands to the live session, as it already did `PLUGIN_KIT_*`. `lib/live-run.mjs` is also the copy `new-plugin.mjs` writes into every scaffolded plugin, so new plugins start with the fix. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Changes in 0.5.0
 
