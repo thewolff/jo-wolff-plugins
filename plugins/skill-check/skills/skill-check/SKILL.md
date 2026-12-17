@@ -22,14 +22,15 @@ person sees nothing. In `block` mode a turn with tool calls and neither is sent 
    post with `jam_reply_to_message`.
 
 Short acknowledgements (`ok`, `thanks`, two words or fewer), slash commands, Stop-hook feedback,
-brb words and Band permission answers get no `skill-check:` line and are not checked.
+brb words, Band permission answers and turns another agent's or session's message opened get no
+`skill-check:` line and are not checked.
 
 ## When this can't run
 
 - **No `skill-check:` line arrived with a work prompt.** The plugin is off (`"mode": "off"` in
   `~/.config/skill-check/config.json`, or `SKILL_CHECK=off` in the environment), or the prompt
-  was classified as a skip (acknowledgement, slash command, hook feedback, brb word). Nothing is
-  recorded for that turn; do the work as usual.
+  was classified as a skip (acknowledgement, slash command, hook feedback, brb word, or a message
+  from another agent or session). Nothing is recorded for that turn; do the work as usual.
 - **Mode is `observe` (the default).** The Stop hook records a verdict under
   `${XDG_STATE_HOME:-~/.local/state}/skill-check/turns/` and never blocks. Nothing to do.
 - **The turn came back with `skill-check: this turn ran <n> tool calls without loading a skill

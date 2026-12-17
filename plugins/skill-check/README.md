@@ -26,7 +26,8 @@ extension under `omp.extensions` in its `package.json`.
 **UserPromptSubmit.** On a work prompt it adds one line for the agent: `skill-check: before your
 first tool call this turn, check your skill list for skills that apply to this request…`, and
 writes a marker for the turn under `${XDG_STATE_HOME:-~/.local/state}/skill-check/turns/`. Short
-acknowledgements, slash commands, Stop-hook feedback, brb words and Band permission answers are
+acknowledgements, slash commands, Stop-hook feedback, brb words, Band permission answers and
+turns another agent's message opened (a subagent hand-back or a peer session's message) are
 skipped (the marker says `skip` and why). Band messages from people and from agents are both
 checked.
 

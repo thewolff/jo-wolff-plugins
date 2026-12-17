@@ -89,6 +89,28 @@ test("classify: plain prompts, every skip reason", () => {
   }
 });
 
+// Agent-opened turns: Claude Code writes these openers with isMeta true, so Stop can never judge
+// them. Synthetic shapes modelled on the transcript opener (preamble line, then one tag).
+const PEER = "Another Claude session sent a message:\n";
+const AGENT_ROWS = [
+  [`${PEER}<agent-message from="a0000000000000001">\n[Subagent hand-back] the fix is in and the tests pass\n</agent-message>`, "skip", "agent-message"],
+  [`${PEER}<cross-session-message from="session-two">\nplease review the branch I just pushed for problems\n</cross-session-message>`, "skip", "agent-message"],
+  [`<agent-message from="a0000000000000001">\nthe fix is in and the tests pass\n</agent-message>`, "skip", "agent-message"],
+  [`  <cross-session-message from="session-two">\nplease review the branch I just pushed\n</cross-session-message>`, "skip", "agent-message"],
+  [`${PEER}<agent-message from="a1">\n/review everything\n</agent-message>`, "skip", "agent-message"],
+  ["why did the subagent reply with <agent-message from=\"a1\"> instead of a report", "checked", null],
+  ["look at this: Another Claude session sent a message:\n<cross-session-message from=\"x\">hi</cross-session-message> and explain it", "checked", null],
+  ["Another Claude session sent a message: what does that preamble mean in our transcripts", "checked", null],
+  ["<agent-messages> is the tag name I want you to grep for across the repo", "checked", null],
+];
+
+test("classify: a turn another agent's message opened is skipped as agent-message", () => {
+  for (const [prompt, status, reason] of AGENT_ROWS) {
+    const c = classify(prompt);
+    assert.deepEqual([c.status, c.reason, c.band, c.from], [status, reason, false, null], JSON.stringify(prompt));
+  }
+});
+
 test("classify: real-shaped Band envelopes (human and agent senders)", () => {
   const cases = [
     ["human work request", withBody("incoming-human-sentence", "please review the open PR for security problems @jdwolff85/delivery-manager"), ["checked", null, true, "human"]],

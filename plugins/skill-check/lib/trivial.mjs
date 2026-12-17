@@ -10,6 +10,11 @@
 //     pushed          `[BAND MESSAGE PUSHED INTO ACTIVE TURN]` header
 //     band-malformed  a Band header without exactly one `<band-message>` element
 //     hitl-answer     a Band question-box answer
+//     agent-message   another agent opened the turn: the trimmed prompt starts with
+//                     `<agent-message ` or `<cross-session-message ` (a subagent hand-back or a
+//                     peer session), optionally after `Another Claude session sent a message:`.
+//                     Claude Code writes that opener with isMeta true, so Stop could never judge
+//                     it. A tag quoted later in a person's prompt stays checked.
 //     slash-command   starts with `/` or contains `<command-name>`
 //     hook-forced     starts with `Stop hook feedback`
 //     brb-word        a word brb acts on (copied from plugins/brb/hooks/user-prompt-submit.mjs
@@ -27,6 +32,8 @@ export const ACKNOWLEDGEMENTS = Object.freeze(["ok", "okay", "k", "thanks", "tha
 export const BRB_WORDS = Object.freeze(["brb", "back", "pending"]);
 /** brb's word forms: `brb [note]`, `back`, `pending`, `<n>`, `done <n>`, `brb item <n>`, `brb done <n>`, `brb clear`. */
 const BRB_FORMS = [/^brb(\s.*)?$/, /^back$/, /^pending$/, /^\d+$/, /^done \d+$/];
+/** An agent-opened turn: the optional preamble line, then one of the two message tags, at the start. */
+const AGENT_MESSAGE = /^(?:Another Claude session sent a message:\s*)?<(?:agent-message|cross-session-message)[\s>]/;
 
 /** Lowercase; strip punctuation, symbols and emoji; collapse whitespace. */
 export function normalise(text) {
@@ -56,6 +63,7 @@ export function classify(prompt) {
   const band = Boolean(b);
   const from = b ? b.fromType : null;
   const trimmed = text.trim();
+  if (!band && AGENT_MESSAGE.test(trimmed)) return result("skip", "agent-message", band, from, text);
   if (trimmed.startsWith("/") || trimmed.includes("<command-name>")) return result("skip", "slash-command", band, from, text);
   if (trimmed.startsWith("Stop hook feedback")) return result("skip", "hook-forced", band, from, text);
   const words = normalise(trimmed);
