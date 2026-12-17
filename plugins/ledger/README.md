@@ -368,8 +368,8 @@ and records one `cc_reviews` row per lab for the HEAD commit. Each lab is asked 
 finding with `[blocking]`, `[should]` or `[nit]` (untagged counts as `should`); the parsed list is
 kept in `findings_json`. A lab that finds nothing replies `PASS` on the first line, optionally
 followed by lines starting `Not checked:` that say what it could not check; those lines are kept
-as one nit. Any other text after `PASS`, and an all-clear written as prose, is one `should`
-finding. A row's verdict is `pass` (no findings), `pass-with-nits` (nits only),
+as one nit. In any other reply, after `PASS` or not, numbered findings keep their severity, and
+prose with no numbered finding, an all-clear included, is one `should` finding. A row's verdict is `pass` (no findings), `pass-with-nits` (nits only),
 `findings` (any blocking or should) or `unavailable` (the error). `--labs a,b` runs only those
 labs this once. Each lab has 240 seconds; a timeout kills the CLI's whole process group. HEAD and
 the base are resolved to commits once, before the labs start, and the diff is taken between those

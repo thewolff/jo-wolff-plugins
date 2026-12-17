@@ -32,7 +32,7 @@ export const PROMPT = [
   "Reply with the findings as a numbered markdown list, one finding per item with the file and line, most serious first.",
   "Start every finding with its severity in square brackets: [blocking] must be fixed before merging, [should] ought to be fixed, [nit] optional polish.",
   `A section headed "${RECEIPT_HEADING}" may precede the diff: the author's receipt of what exists and how it fails. Check every "how it fails" row against the diff: a failure path the receipt states and the code does not have, or a silent failure path in the code the receipt does not name, is a finding tagged [blocking] fault-tolerance: at the start.`,
-  'If you find nothing worth fixing, the first line of your reply is the single word PASS. After it, the only thing allowed is what you could not check, each on its own line starting with "Not checked:". Any other text is recorded as a finding and blocks the change.',
+  'If you find nothing worth fixing, the first line of your reply is the single word PASS. After it, the only thing allowed is what you could not check, each on its own line starting with "Not checked:". Any other text is recorded as a finding.',
 ].join("\n");
 
 /** The receipt section that precedes the diff the labs read: '' when there is no receipt. */
