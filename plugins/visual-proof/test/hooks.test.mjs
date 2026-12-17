@@ -4,7 +4,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { candidatePath, logPath, readLog, recordEdits, sessionDir } from "../lib/edits.mjs";
 import { handle as stopHandle } from "../hooks/stop.mjs";
@@ -40,6 +40,27 @@ test("PostToolUse records a visible edit and prints nothing; an invisible one re
     assert.equal(existsSync(logPath(env, SESSION)), false);
     assert.equal(runHook("post-tool-use.mjs", editPayload(b.work, "page.html"), env).stdout, "");
     assert.deepEqual(owed(env), [join(b.work, "page.html")]);
+  } finally {
+    b.done();
+  }
+});
+
+test("a shell write that never ran is not recorded; one that ran is", () => {
+  const b = box();
+  try {
+    const env = claudeEnv(b.env);
+    const bash = (command) => ({ session_id: SESSION, cwd: b.work, hook_event_name: "PostToolUse", tool_name: "Bash", tool_use_id: `toolu_${command.length}`, tool_input: { command }, tool_response: {} });
+    const page = join(b.work, "index.html");
+    assert.equal(runHook("post-tool-use.mjs", bash("test -f missing && printf x > index.html"), env).stdout, "");
+    assert.deepEqual(owed(env), [], "the target does not exist");
+    writeFileSync(page, "<h1>hi</h1>");
+    const old = new Date(Date.now() - 3_600_000);
+    utimesSync(page, old, old);
+    runHook("post-tool-use.mjs", bash("test -f nothere && printf x > index.html"), env);
+    assert.deepEqual(owed(env), [], "the target did not change");
+    writeFileSync(page, "<h1>hello</h1>");
+    runHook("post-tool-use.mjs", bash("printf '<h1>hello</h1>' > index.html"), env);
+    assert.deepEqual(owed(env), [page]);
   } finally {
     b.done();
   }

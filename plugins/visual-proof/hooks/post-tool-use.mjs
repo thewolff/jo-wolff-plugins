@@ -10,6 +10,8 @@
 // delivered, it settles the edit ids the Band reply gate saved as this call's candidate; a denied,
 // failed or cancelled reply leaves every edit owed. Prints nothing when it works. Records in
 // observe mode too; mode off (or VISUAL_PROOF=off) does nothing.
+// A shell target counts only when the file exists and changed in the last 10 minutes, so a write in a
+// branch that did not run is not recorded (unless the same file changed just before).
 //
 // How it fails: stdin not JSON, a throw, or no answer in 4 s → the runner logs it to
 // ${XDG_STATE_HOME:-~/.local/state}/visual-proof/errors.log and allows. The edit log cannot be
@@ -19,6 +21,7 @@
 //
 // handle(input, { env, testHooks }) — testHooks reach lib/edits.mjs's writer, in tests only.
 
+import { statSync } from "node:fs";
 import { invokedDirectly, logError, runHook } from "../lib/hook-runner.mjs";
 import { codexRunOptions } from "../lib/harness.mjs";
 import { PLUGIN, offBeforeStdin, readConfig } from "../lib/config.mjs";
@@ -27,6 +30,18 @@ import { visibleEdits } from "../lib/visible.mjs";
 import { BAND_TOOL, replyDelivered } from "../lib/verdict.mjs";
 
 const EVENT = "PostToolUse";
+/** The longest a foreground shell command can run in Claude Code: 10 minutes. */
+const SHELL_MAX_MS = 10 * 60_000;
+
+/** Whether a shell write target was written while the command could have been running. */
+function writtenNow(path) {
+  try {
+    return Date.now() - statSync(path).mtimeMs <= SHELL_MAX_MS;
+  } catch {
+    return false;
+  }
+}
+
 const failed = (why) => `${PLUGIN} ${EVENT} failed open: ${why}`;
 
 export function handle(input, { env = process.env, testHooks = {} } = {}) {
@@ -54,7 +69,9 @@ export function handle(input, { env = process.env, testHooks = {} } = {}) {
     return null;
   }
 
-  const paths = visibleEdits(input, { home: env.HOME });
+  let paths = visibleEdits(input, { home: env.HOME });
+  // The command text names targets a skipped `&&` or `||` branch never wrote.
+  if (input.tool_name === "Bash") paths = paths.filter(writtenNow);
   if (!paths.length) return null;
   try {
     recordEdits(env, input, paths, { hooks: testHooks });
