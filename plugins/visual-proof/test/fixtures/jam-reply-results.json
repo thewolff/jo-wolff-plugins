@@ -1,0 +1,50 @@
+{
+  "$comment": "Captured by test/fixtures/capture-jam-results.mjs from real Band router transcripts (Claude Code); uuids replaced, text after the first line dropped.",
+  "results": [
+    {
+      "is_error": false,
+      "content": "{\"detail\":\"staged disposition for 00000000-0000-4000-8000-000000000000\",\"staged\":true}",
+      "toolUseResultType": "string"
+    },
+    {
+      "is_error": true,
+      "content": "PreToolUse:mcp__jam__jam_reply_to_message hook error: output-types refused this Band reply before it was posted: it breaks the labelling contract.",
+      "toolUseResultType": "string"
+    },
+    {
+      "is_error": true,
+      "content": "MCP server \"jam\" tool \"jam_reply_to_message\" sent no response or progress for 1800s; aborting. If this server is configured in your MCP settings, set a per-server \"timeout\" (ms) to allow longer silent runs for just this server; otherwise set CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT (ms) globally (0 disables).",
+      "toolUseResultType": "string"
+    },
+    {
+      "is_error": true,
+      "content": "no inbound room message is active in this turn",
+      "toolUseResultType": "string"
+    },
+    {
+      "is_error": true,
+      "content": "Band could not stage the disposition; retry the tool call",
+      "toolUseResultType": "string"
+    },
+    {
+      "is_error": true,
+      "content": "message_id \"00000000-0000-4000-8000-000000000000\" is not a message this turn is answering; use one of [\"00000000-0000-4000-8000-000000000000\"] from the [INCOMING BAND MESSAGE] or [BAND MESSAGE PUSHED INTO ACTIVE TURN] envelope",
+      "toolUseResultType": "string"
+    },
+    {
+      "is_error": true,
+      "content": "message_id \"00000000-0000-4000-8000-000000000000\" is not a message this turn is answering; use one of [\"00000000-0000-4000-8000-000000000000\", \"00000000-0000-4000-8000-000000000000\", \"00000000-0000-4000-8000-000000000000\"] from the [INCOMING BAND MESSAGE] or [BAND MESSAGE PUSHED INTO ACTIVE TURN] envelope",
+      "toolUseResultType": "string"
+    },
+    {
+      "is_error": true,
+      "content": "message_id \"00000000\" is not a message this turn is answering; use one of [\"00000000-0000-4000-8000-000000000000\", \"00000000-0000-4000-8000-000000000000\", \"00000000-0000-4000-8000-000000000000\"] from the [INCOMING BAND MESSAGE] or [BAND MESSAGE PUSHED INTO ACTIVE TURN] envelope",
+      "toolUseResultType": "string"
+    },
+    {
+      "is_error": true,
+      "content": "the runtime turn was cancelled before this disposition was staged. Message 00000000-0000-4000-8000-000000000000 was not settled. Do not send a separate message; Band will redeliver it in a new turn",
+      "toolUseResultType": "string"
+    }
+  ]
+}
