@@ -29,7 +29,7 @@ import { invokedDirectly, logError, runHook } from "../lib/hook-runner.mjs";
 import { codexRunOptions } from "../lib/harness.mjs";
 import { PLUGIN, offBeforeStdin, readConfig } from "../lib/config.mjs";
 import { claimEdit, observeOnce, readLog, saveCandidate, sessionKey } from "../lib/edits.mjs";
-import { BAND_TOOL, blockText, decide } from "../lib/verdict.mjs";
+import { BAND_TOOL, blockText, decide, rejectedLine } from "../lib/verdict.mjs";
 
 const EVENT = "PreToolUse";
 const failed = (why) => `${PLUGIN} ${EVENT} failed open: ${why}`;
@@ -69,7 +69,8 @@ export function handle(input, { env = process.env, testHooks = {} } = {}) {
         logError(PLUGIN, EVENT, `could not save the reply's candidate: ${err?.message ?? err}`, env);
         return { systemMessage: failed(`could not save what this Band reply shows (${err?.message ?? err}); the edits stay owed`) };
       }
-      return null;
+      const note = cfg.mode === "block" ? rejectedLine(d.rejected) : null;
+      return note ? { systemMessage: note } : null;
     }
     case "block":
       return { hookSpecificOutput: { hookEventName: EVENT, permissionDecision: "deny", permissionDecisionReason: blockText({ gate: "band", files: d.files, rejected: d.rejected }) } };

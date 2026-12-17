@@ -59,6 +59,11 @@ export function blockText({ gate, files, rejected = [] }) {
   return `${lead}visual-proof: you changed something visible (${fileList(files)}) and ${what} shows no capture taken since. Open the changed page or screen, capture it, and add a line \`Visual proof: <absolute path to the image or video> — <what it shows>\`. Send the file too if you have \`SendUserFile\` or a Band artifact tool. Nothing visible, or not finished? Add \`Visual proof: none — <why>\`.${retry} To turn this off, set \`"mode": "off"\` in \`~/.config/visual-proof/config.json\`.`;
 }
 
+/** The line that names proof lines that did not count beside one that did, or null. */
+export function rejectedLine(rejected) {
+  return rejected?.length ? `visual-proof: accepted, but another \`Visual proof:\` line does not count: ${rejected.map((r) => r.why).join("; ")}` : null;
+}
+
 /** The one line the person sees when visible changes finished without proof. */
 export function unprovedLine(files) {
   return `visual-proof: ${files.length} visible change(s) finished without proof: ${fileList(files)}`;

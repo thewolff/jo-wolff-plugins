@@ -16,6 +16,8 @@ On Claude Code:
 
 On Codex, install it from the same marketplace; `.codex-plugin/plugin.json` points Codex at the
 same `hooks/hooks.json`. Trust the hooks when Codex asks.
+Codex is covered by tests on recorded payloads only, not yet by a live run; whether a Codex child
+agent's edits reach the parent's check is not known.
 
 On OMP, from a shell:
 

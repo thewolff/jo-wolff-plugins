@@ -138,6 +138,13 @@ test("Bash: a cd inside parentheses ends with them; one inside braces does not",
   assert.deepEqual(visibleEdits(bash("case $1 in a) echo x > k.css ;; esac"), noFile), [`${CWD}/k.css`]);
 });
 
+test("Bash: a cd in one part of a pipeline does not reach what follows", () => {
+  assert.deepEqual(visibleEdits(bash("cd tests | cat; echo x > page.html"), noFile), [`${CWD}/page.html`]);
+  assert.deepEqual(visibleEdits(bash("cd sub && cd tests | tee log.css; echo x > k.css"), noFile), [`${CWD}/sub/log.css`, `${CWD}/sub/k.css`]);
+  assert.deepEqual(visibleEdits(bash("(cd tests; ls) | cat; echo x > k.css"), noFile), [`${CWD}/k.css`]);
+  assert.deepEqual(visibleEdits(bash("cd sub || exit 1; echo x | tee k.css"), noFile), [`${CWD}/sub/k.css`]);
+});
+
 test("Bash: quoted options count as options", () => {
   for (const c of [`sed "-i" "s/a/b/" a.css`, `sed '--in-place' 's/a/b/' a.css`, `sed "-i" "" "-e" "s/a/b/" a.css`, `perl "-pi" "-e" "s/a/b/" a.css`, `if true; then sed -i '' 's/a/b/' a.css; fi`]) {
     assert.deepEqual(visibleEdits(bash(c), noFile), [`${CWD}/a.css`], c);

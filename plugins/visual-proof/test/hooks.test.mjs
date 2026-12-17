@@ -140,6 +140,29 @@ test("`Visual proof: none — <why>` settles; a rejected line leads the block te
   }
 });
 
+test("a rejected line beside an accepted one is named, and the edits settle all the same; observe mode says nothing", () => {
+  const b = box();
+  try {
+    const env = claudeEnv(b.env);
+    runHook("post-tool-use.mjs", editPayload(b.work, "a.html"), env);
+    const text = `Visual proof: ${join(b.work, "gone.png")} — the page\nVisual proof: ${capture(join(b.work, "s.png"), 1000)} — the page`;
+    const note = /^visual-proof: accepted, but another `Visual proof:` line does not count: `.*gone\.png` does not exist$/;
+    const gate = runHook("pre-tool-use.mjs", replyPayload(b.work, text, "toolu_r1"), env);
+    assert.equal(denied(gate), false);
+    assert.match(gate.json.systemMessage, note);
+    assert.equal(existsSync(candidatePath(env, SESSION, "toolu_r1")), true);
+    const stop = runHook("stop.mjs", stopPayload(b.work, text), env);
+    assert.equal(blocked(stop), false);
+    assert.match(stop.json.systemMessage, note);
+    assert.deepEqual(owed(env), []);
+    writeConfig(b.env, { mode: "observe" });
+    runHook("post-tool-use.mjs", editPayload(b.work, "a.html", { tool_use_id: "toolu_later" }), env);
+    assert.equal(runHook("stop.mjs", stopPayload(b.work, `${text}\nVisual proof: none — checked`), env).stdout, "");
+  } finally {
+    b.done();
+  }
+});
+
 test("Band: a reply without proof is denied once; the next reply passes and settles nothing; Stop then settles as unproved", () => {
   const b = box();
   try {
