@@ -4,6 +4,28 @@ All notable changes to ledger are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Entries before 0.2.1 are the
 "Changes" section of the README (one line per version).
 
+## 0.4.14 - 2026-12-11
+
+### Added
+
+- `review.timeoutSeconds`: a review timeout per lab in the user file, e.g. `{"kimi": 600}`.
+  Each value is a whole number of seconds from 60 to 1800; a lab it does not name keeps 240
+  seconds. Any bad value makes the loader ignore the whole key with one notice.
+- A lab that times out or exits non-zero keeps its output: each stream's byte count and its
+  last 8 KiB go on the lab's `cc_reviews` row, also when the row carries earlier findings.
+  `ledger review` and `review status` print, under the row, each stream's byte count and its
+  last 5 lines (each cut to 300 characters). A row that succeeded keeps nothing.
+- `doctor` prints each lab's effective timeout and where it comes from
+  (`review.timeoutSeconds` or the default), and warns once when `review.timeoutSeconds` names
+  something that is not a lab.
+
+### Changed
+
+- Schema 13 adds `cc_reviews.output`. The column is added only when it is missing.
+- A timed-out lab's reason now names the bytes it sent on each stream, e.g.
+  `timed out after 600s (41 bytes on stdout, 0 on stderr; tail kept, see review status)`. A
+  non-zero exit keeps its existing reason and gets the same byte counts appended.
+
 ## [0.5.2] - 2026-12-16
 
 ### Fixed

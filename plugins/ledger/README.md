@@ -296,7 +296,7 @@ appends one line to `${XDG_STATE_HOME:-~/.local/state}/ledger/errors.log` and te
 | decision-log entry cannot be written (directory unwritable, a query throws) | n/a | n/a | n/a | n/a | the stamp stands; one `errors.log` line, no file | n/a |
 | decision-log entry has nowhere to go (cwd in no git repository, git missing or slow) | n/a | n/a | n/a | n/a | the stamp stands; nothing written, nothing logged (not a fault) | n/a |
 | bounce row cannot be written | n/a | n/a | the deny or allow stands; one `errors.log` line | the block or pass stands; one `errors.log` line | the end stamp and the bypass update share one transaction, so neither lands; one `errors.log` line | n/a |
-| review lab unavailable (no binary, non-zero exit, timeout, empty reply) | `ledger review` records the lab `unavailable` with the error, exit 0 | n/a | the lab is left out of the verdict and named in a `systemMessage`; every lab unavailable allows the push with a `systemMessage` | n/a | n/a | n/a |
+| review lab unavailable (no binary, non-zero exit, timeout, empty reply) | `ledger review` records the lab `unavailable` with the error, exit 0; after a timeout or non-zero exit the tail of its output is kept on the row | n/a | the lab is left out of the verdict and named in a `systemMessage`; every lab unavailable allows the push with a `systemMessage` | n/a | n/a | n/a |
 | review gate cannot decide (git fails, a query throws) | n/a | the findings line is left out | allows the push with a `systemMessage`; one `errors.log` line | n/a | n/a | n/a |
 | plugin gate cannot decide (git fails, a query throws) | n/a | n/a | allows the push with a `systemMessage`; one `errors.log` line | n/a | n/a | n/a |
 | branch check cannot run (git missing or slow, the repository removed or no longer a git directory) | `pending` lists each branch as last checked; one `errors.log` line | the owed section shows each branch as last checked; one `errors.log` line | n/a | the owed rule runs on what is stored; one `errors.log` line | n/a | n/a |
@@ -372,7 +372,10 @@ followed by lines starting `Not checked:` that say what it could not check; thos
 as one nit. In any other reply, after `PASS` or not, numbered findings keep their severity, and
 prose with no numbered finding, an all-clear included, is one `should` finding. A row's verdict is `pass` (no findings), `pass-with-nits` (nits only),
 `findings` (any blocking or should) or `unavailable` (the error). `--labs a,b` runs only those
-labs this once. Each lab has 240 seconds; a timeout kills the CLI's whole process group. HEAD and
+labs this once. Each lab has 240 seconds unless `review.timeoutSeconds` names it; a timeout
+kills the CLI's whole process group. A lab that times out or exits non-zero keeps the last 8
+KiB of each stream on its row, with each stream's byte count, and `ledger review` and
+`review status` show each stream's count and last 5 lines under it. HEAD and
 the base are resolved to commits once, before the labs start, and the diff is taken between those
 two commits, so the rows name exactly the commit the labs read. Every row records the branch's
 base (the default one, whatever `--base` said) and the branch name. `--base` never changes the
@@ -1049,6 +1052,14 @@ Gaps Jo accepted (2026-12-14):
 - **G9:** Codex runs a hook only after you trust it in `/hooks`, and again after its file changes.
 
 ## Changes
+
+### 0.4.14
+
+- `review.timeoutSeconds` sets the review timeout per lab, e.g. `{"kimi": 600}` (60 to 1800
+  seconds); every lab it does not name keeps 240 seconds. `doctor` shows each lab's timeout.
+- A lab that times out or exits non-zero keeps the last 8 KiB of stdout and of stderr, with
+  their byte counts, on its row (`cc_reviews.output`, schema 13). `ledger review` and
+  `review status` show each stream's byte count and last 5 lines under the row.
 
 ### 0.5.2
 
