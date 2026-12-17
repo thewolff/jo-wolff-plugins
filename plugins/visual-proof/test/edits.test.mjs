@@ -84,6 +84,23 @@ test("readLog: a repeated id counts once, torn and foreign lines are skipped", (
   }
 });
 
+test("a record appended after a torn last line starts its own line: the next edit is not lost", () => {
+  const b = box();
+  try {
+    edit(b.env, "e1");
+    appendFileSync(logPath(b.env, S), '{"type":"edit","id":"torn');
+    edit(b.env, "e2");
+    settle(b.env, S, ["e1#0"], { how: "proof" });
+    const log = readLog(b.env, S);
+    assert.deepEqual(log.edits.map((e) => e.id), ["e1#0", "e2#0"]);
+    assert.deepEqual(log.unsettled.map((e) => e.id), ["e2#0"]);
+    assert.equal(log.skipped, 1);
+    assert.doesNotMatch(readFileSync(logPath(b.env, S), "utf8"), /\n\n/, "a whole last line gets no extra newline");
+  } finally {
+    b.done();
+  }
+});
+
 test("readLog: missing is { missing }, unreadable is { error }", () => {
   const b = box();
   try {

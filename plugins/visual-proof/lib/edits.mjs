@@ -25,7 +25,7 @@
 // that does not parse is skipped. Writers throw; the hooks turn that into an errors.log line.
 
 import { createHash, randomBytes } from "node:crypto";
-import { chmodSync, closeSync, fchmodSync, fstatSync, mkdirSync, openSync, readFileSync, statSync, unlinkSync, writeSync } from "node:fs";
+import { chmodSync, closeSync, fchmodSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, statSync, unlinkSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { PLUGIN } from "./config.mjs";
@@ -74,9 +74,18 @@ function stillThere(fd, path) {
   return st.nlink > 0 && now !== null && now.ino === st.ino && now.dev === st.dev;
 }
 
+/** Whether the open file holds bytes and the last one is not a newline (a write that was cut short). */
+function endsTorn(fd) {
+  const { size } = fstatSync(fd);
+  if (!size) return false;
+  const last = Buffer.alloc(1);
+  return readSync(fd, last, 0, 1, size - 1) === 1 && last[0] !== 0x0a;
+}
+
 /**
- * Write `text` to `path` (flag "a": append; "wx": exclusive create, "exists" when taken), then
- * check the path still names that file; when not, make the folders again and write again.
+ * Write `text` to `path` (flag "a": append, on a new line when the last line was cut short;
+ * "wx": exclusive create, "exists" when taken), then check the path still names that file; when
+ * not, make the folders again and write again.
  * Returns "written" or "exists". `hooks.afterOpen(path)` runs between the open and the write
  * (tests only). Throws after WRITE_TRIES writes that all landed in a file moved aside.
  */
@@ -86,7 +95,7 @@ export function writeVerified(path, text, { flag = "a", hooks = {}, sessionFolde
     ensureDir(dirname(path));
     let fd;
     try {
-      fd = openSync(path, flag, 0o600);
+      fd = openSync(path, flag === "a" ? "a+" : flag, 0o600);
     } catch (err) {
       if (err?.code === "EEXIST") return "exists";
       // The folder was moved aside between the mkdir and the open: make it again.
@@ -97,7 +106,7 @@ export function writeVerified(path, text, { flag = "a", hooks = {}, sessionFolde
     try {
       fchmodSync(fd, 0o600);
       hooks.afterOpen?.(path, attempt);
-      writeSync(fd, text);
+      writeSync(fd, flag === "a" && endsTorn(fd) ? `\n${text}` : text);
       kept = stillThere(fd, path);
     } finally {
       closeSync(fd);
