@@ -187,7 +187,7 @@ const d6 = (hooks) => JSON.parse(JSON.stringify(hooks), (k, v) => (v && v.comman
 
 // Plugins added to main after b143e15. Each new plugin's PR adds its name here; the list keeps the
 // guard that no plugin that existed at b143e15 silently gains or loses a Claude hook file.
-const ADDED_AFTER_BASE = ["skill-check"];
+const ADDED_AFTER_BASE = ["skill-check", "visual-proof"];
 
 test("U3 invariant: every plugin's Claude hooks.json and .claude-plugin manifest equal main's at b143e15, except the release version and Ledger's reviewed D6 handler strings", () => {
   const base = claudeFiles(spawnSync("git", ["ls-tree", "-r", "--name-only", CLAUDE_BASE, "plugins"], { cwd: REPO, encoding: "utf8" }).stdout.split("\n"));
