@@ -1,0 +1,6 @@
+{
+  "name": "visual-proof",
+  "version": "0.1.0",
+  "description": "When an agent has changed something you can see, its last message shows you a screenshot or video taken after the change, or says in one line why there is nothing to show.",
+  "hooks": "./hooks/hooks.json"
+}

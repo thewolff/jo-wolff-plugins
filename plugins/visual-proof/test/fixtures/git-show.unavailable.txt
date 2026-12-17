@@ -1,0 +1,2 @@
+# git 2.50.1 show HEAD:./Gone.swift, exit 128
+fatal: path 'Sources/Gone.swift' does not exist in 'HEAD'

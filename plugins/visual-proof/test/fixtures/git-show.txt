@@ -1,0 +1,6 @@
+# git 2.50.1 show HEAD:./Screen.swift, exit 0
+import SwiftUI
+
+struct Screen: View {
+    var body: some View { Text("hello") }
+}
