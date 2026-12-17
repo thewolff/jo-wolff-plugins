@@ -7,7 +7,7 @@ All notable changes to coordinator are recorded here. The format follows
 
 ### Fixed
 
-- `lib/live-run.mjs` (the live canary) no longer passes `COORDINATOR` or `PLUGIN_ROOT` to the hook sandbox or the live session. It already dropped every `COORDINATOR_*` and `LEDGER_*` variable, but kept the bare `COORDINATOR` and `PLUGIN_ROOT`. `PLUGIN_ROOT` is set by Codex for its hooks, and `lib/harness.mjs` reads it as "this is Codex", so a canary started from a Codex hook ran the Claude session's hooks in Codex form. A new test, `test/live-run-env.test.mjs`, runs a stub `claude` and checks that the child sees none of them.
+- `lib/live-run.mjs` (the live canary) no longer passes `COORDINATOR` or `PLUGIN_ROOT` to the live session. It already dropped every `COORDINATOR_*` and `LEDGER_*` variable, but kept the bare `COORDINATOR` and `PLUGIN_ROOT`. `PLUGIN_ROOT` is set by Codex for its hooks, and `lib/harness.mjs` reads it as "this is Codex", so a canary started from a Codex hook ran the Claude session's hooks in Codex form. A new test, `test/live-run-env.test.mjs`, runs a stub `claude` and checks that the child sees none of them.
 
 ## 0.2.2 - 2026-12-14
 
