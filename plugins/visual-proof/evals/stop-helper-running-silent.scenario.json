@@ -1,0 +1,52 @@
+{
+  "$comment": "A helper made the edit (its agent_id, the parent's session_id) and is still running: Stop stays quiet and settles nothing; the parent stops again when it finishes.",
+  "event": "Stop",
+  "expect": "silent",
+  "sibling": "stop-block-no-proof.scenario.json",
+  "before": [
+    {
+      "event": "PostToolUse",
+      "stdin": {
+        "session_id": "${SESSION_ID}",
+        "transcript_path": "${TRANSCRIPT}",
+        "cwd": "${CWD}",
+        "hook_event_name": "PostToolUse",
+        "tool_name": "Edit",
+        "tool_use_id": "toolu_e1",
+        "tool_input": {
+          "file_path": "${CWD}/index.html",
+          "old_string": "<h1>hi</h1>",
+          "new_string": "<h1>hello</h1>",
+          "replace_all": false
+        },
+        "tool_response": {
+          "filePath": "${CWD}/index.html"
+        },
+        "agent_id": "a5c07eb628cc20521",
+        "agent_type": "general-purpose"
+      }
+    }
+  ],
+  "stdin": {
+    "session_id": "${SESSION_ID}",
+    "transcript_path": "${TRANSCRIPT}",
+    "cwd": "${CWD}",
+    "hook_event_name": "Stop",
+    "stop_hook_active": false,
+    "last_assistant_message": "The helper is still running.",
+    "background_tasks": [
+      {
+        "id": "a5c07eb628cc20521",
+        "type": "subagent",
+        "status": "running",
+        "description": "Change hi to hello",
+        "agent_type": "general-purpose"
+      }
+    ]
+  },
+  "after": {
+    "absent": [
+      "$XDG_STATE_HOME/visual-proof/sessions/s-eval-visual-proof/claims"
+    ]
+  }
+}

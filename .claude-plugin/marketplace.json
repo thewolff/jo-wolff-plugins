@@ -78,6 +78,11 @@
       "name": "skill-check",
       "source": "./plugins/skill-check",
       "description": "Asks the agent to name the skills that apply before it works, and records whether it did."
+    },
+    {
+      "name": "visual-proof",
+      "source": "./plugins/visual-proof",
+      "description": "When an agent has changed something you can see, its last message shows you a screenshot or video taken after the change, or says in one line why there is nothing to show."
     }
   ]
 }

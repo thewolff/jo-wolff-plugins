@@ -1,0 +1,31 @@
+{
+  "$comment": "A visible edit (an HTML page inside the working directory) is recorded in the session's edit log; the hook prints nothing. Payload shape from the recorded Claude Code 2.1.351 Edit PostToolUse.",
+  "event": "PostToolUse",
+  "expect": "silent",
+  "sibling": "post-tool-use-unwritable-warns.scenario.json",
+  "stdin": {
+    "session_id": "${SESSION_ID}",
+    "transcript_path": "${TRANSCRIPT}",
+    "cwd": "${CWD}",
+    "hook_event_name": "PostToolUse",
+    "tool_name": "Edit",
+    "tool_use_id": "toolu_e1",
+    "tool_input": {
+      "file_path": "${CWD}/index.html",
+      "old_string": "<h1>hi</h1>",
+      "new_string": "<h1>hello</h1>",
+      "replace_all": false
+    },
+    "tool_response": {
+      "filePath": "${CWD}/index.html"
+    }
+  },
+  "after": {
+    "exists": [
+      "$XDG_STATE_HOME/visual-proof/sessions/s-eval-visual-proof/edits.jsonl"
+    ],
+    "commands": [
+      "grep -q '\"path\":\"${CWD}/index.html\"' \"${XDG_STATE_HOME}/visual-proof/sessions/${SESSION_ID}/edits.jsonl\""
+    ]
+  }
+}
