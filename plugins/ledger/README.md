@@ -1046,6 +1046,10 @@ Gaps Jo accepted (2026-12-14):
 
 ## Changes
 
+### 0.5.1
+
+The plugin gate no longer reports a hook that exits before reading all of its input as "could not spawn". Node sets a broken-pipe error (`EPIPE`) on such a run although the hook ran; the gate now judges it by its exit status and output. See [CHANGELOG.md](CHANGELOG.md).
+
 ### 0.5.0
 
 Codex support: hooks load through `hooks/hooks.codex.json`; handlers are single command strings. See the Codex section above and [CHANGELOG.md](CHANGELOG.md).
