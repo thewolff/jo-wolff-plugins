@@ -272,3 +272,12 @@ test("interrupted Band reply (isError false, interrupted true): its Skills: line
   const control = walkOf(derive([{ at: 1, entries: [asst([reply("i-reply-1", "Skills: research")]), result("i-reply-1", "Reply posted")] }]));
   assert.deepEqual([control.declared?.source, verdictOf(control, 1)], ["band-reply", "pass-statement"]);
 });
+
+test("walkItems: a `Skills:` line only inside a fenced block, in text or a Band reply, declares nothing; a real one after it does", () => {
+  const fenced = "Example:\n```\nSkills: none\n```";
+  const pos = { turnOffset: 1, partIndex: 0 };
+  const reply = { kind: "call", call: { id: "b1", name: "mcp__jam__jam_reply_to_message", input: { text: fenced }, result: { text: "ok", isError: false } }, posted: true, pos };
+  assert.equal(walkItems([{ kind: "text", text: fenced, pos }, reply]).declared, null);
+  const w = walkItems([{ kind: "text", text: `${fenced}\n**Skills:** research`, pos }]);
+  assert.deepEqual([w.declared.names, w.declared.text], [["research"], "**Skills:** research"]);
+});

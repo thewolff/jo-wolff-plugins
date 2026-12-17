@@ -41,3 +41,30 @@ test("findStatement: the accepted line verbatim, capped at 300 characters", () =
   assert.deepEqual(findStatement("intro\n**Skills:** research, tdd\nrest"), { none: false, names: ["research", "tdd"], text: "**Skills:** research, tdd" });
   assert.equal(findStatement(`Skills: ${"x".repeat(400)}`).text.length, 300);
 });
+
+// A `Skills:` line inside a fenced code block is an example, not the agent's declaration.
+const FENCED = [
+  ["```\nSkills: none\n```", null],
+  ["~~~\nSkills: none\n~~~", null],
+  ["intro\n   ```md\n**Skills:** research\n   ```\nrest", null],
+  ["```\nSkills: none\n````\n", null],
+  ["text\n```\nSkills: none", null],
+  ["````\n```\nSkills: none\n```\n", null],
+  ["```\n~~~\nSkills: none\n~~~\n", null],
+  ["``` js\nSkills: none\n```\nSkills: research", { none: false, names: ["research"] }],
+  ["```\nx\n````\nSkills: research", { none: false, names: ["research"] }],
+  ["    ```\nSkills: none", { none: true, names: [] }],
+];
+
+for (const [input, want] of FENCED) {
+  test(`parseStatement ignores fenced lines: ${JSON.stringify(input)}`, () => assert.deepEqual(parseStatement(input), want));
+}
+
+test("findStatement: a real line after a fenced example is found, with its text verbatim", () => {
+  const text = "Example:\n\n```text\nSkills: none\n```\n\n**Skills:** spec-and-plan\n";
+  assert.deepEqual(findStatement(text), { none: false, names: ["spec-and-plan"], text: "**Skills:** spec-and-plan" });
+});
+
+test("findStatement: CRLF text with a fenced example, then a real line", () => {
+  assert.deepEqual(findStatement("```\r\nSkills: none\r\n```\r\nSkills: research\r\n"), { none: false, names: ["research"], text: "Skills: research" });
+});
