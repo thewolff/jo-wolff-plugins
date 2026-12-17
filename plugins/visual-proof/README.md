@@ -45,7 +45,7 @@ code block does not count, and `none` needs a reason.
 `.xml` under `res/layout`, `res/drawable` or `res/values`, and `.swift` or `.kt` files with a UI
 marker (`import SwiftUI`, `import UIKit`, `some View`, `@Composable`) in the file, in the edit
 itself, or in the committed version (so deleting or moving a screen counts). Never: anything under
-`node_modules`, `test`, `tests`, `__tests__`, `fixtures`, `evals`, `dist`, `build` or `.git`; test,
+`node_modules`, `test`, `tests`, `__tests__`, `androidTest`, `fixtures`, `evals`, `dist`, `build` or `.git`; test,
 spec, story and minified files; the session's scratchpad; the system temp folder unless the project
 itself lives there.
 

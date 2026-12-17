@@ -16,7 +16,7 @@
 //     file (old and new strings, written content, its patch section, the shell command), or in the
 //     committed version (`git show HEAD:<path>`, 1 s limit, 2 s for the whole call), asked for only
 //     when the first two miss. A native file created and deleted without a commit is not seen.
-// Excluded: a path segment node_modules, test, tests, __tests__, fixtures, evals, dist, build or
+// Excluded: a path segment node_modules, test, tests, __tests__, androidTest, fixtures, evals, dist, build or
 // .git (counted from cwd when the path is inside it); a name holding .test. .spec. .stories. or
 // .min.; anything under payload.scratchpad_dir; anything under a temp root (the system temp
 // directory and /tmp) unless it is inside payload.cwd. /private/tmp and /private/var are the same
@@ -37,7 +37,7 @@ const ALWAYS = new Set([".tsx", ".jsx", ".vue", ".svelte", ".astro", ".css", ".s
 const NATIVE = new Set([".swift", ".kt"]);
 const ANDROID_RES = /(?:^|\/)res\/(?:layout|drawable|values)(?:-[^/]+)?\//;
 const UI_MARKER = /import\s+SwiftUI\b|import\s+UIKit\b|\bsome\s+View\b|@Composable\b/;
-const EXCLUDED_DIRS = new Set(["node_modules", "test", "tests", "__tests__", "fixtures", "evals", "dist", "build", ".git"]);
+const EXCLUDED_DIRS = new Set(["node_modules", "test", "tests", "__tests__", "androidTest", "fixtures", "evals", "dist", "build", ".git"]);
 const EXCLUDED_NAME = /\.(?:test|spec|stories|min)\./;
 
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);

@@ -33,7 +33,7 @@ test("Android xml counts only under res/layout, res/drawable or res/values (with
 });
 
 test("never visible: excluded folders, test and story names, minified files", () => {
-  for (const p of ["node_modules/x/a.css", "test/a.html", "tests/a.tsx", "src/__tests__/a.tsx", "fixtures/a.html", "evals/a.html", "dist/a.css", "build/a.css", ".git/a.html", "src/a.test.tsx", "src/a.spec.jsx", "src/a.stories.tsx", "public/a.min.css"]) {
+  for (const p of ["node_modules/x/a.css", "test/a.html", "tests/a.tsx", "src/__tests__/a.tsx", "app/src/androidTest/java/a.css", "fixtures/a.html", "evals/a.html", "dist/a.css", "build/a.css", ".git/a.html", "src/a.test.tsx", "src/a.spec.jsx", "src/a.stories.tsx", "public/a.min.css"]) {
     assert.deepEqual(visibleEdits(edit(`${CWD}/${p}`), noFile), [], p);
   }
 });
