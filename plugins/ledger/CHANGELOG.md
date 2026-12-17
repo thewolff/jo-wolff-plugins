@@ -4,7 +4,7 @@ All notable changes to ledger are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Entries before 0.2.1 are the
 "Changes" section of the README (one line per version).
 
-## 0.4.14 - 2026-12-11
+## [0.6.0] - 2026-12-16
 
 ### Added
 

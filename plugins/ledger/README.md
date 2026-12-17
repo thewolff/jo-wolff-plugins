@@ -1053,7 +1053,7 @@ Gaps Jo accepted (2026-12-14):
 
 ## Changes
 
-### 0.4.14
+### 0.6.0
 
 - `review.timeoutSeconds` sets the review timeout per lab, e.g. `{"kimi": 600}` (60 to 1800
   seconds); every lab it does not name keeps 240 seconds. `doctor` shows each lab's timeout.

@@ -104,7 +104,7 @@ export function which(bin, env = process.env) {
  * on a spawn error, a non-zero exit (with the stderr tail) or `timeoutMs`. The child leads its own
  * process group, and a timeout kills the whole group, so a CLI's own children do not outlive it.
  * A timeout or non-zero exit rejects with `err.output`: each stream's byte count and its last
- * KEEP_BYTES bytes (keptOutput), and the message names both byte counts (0.4.14).
+ * KEEP_BYTES bytes (keptOutput), and the message names both byte counts (0.6.0).
  */
 export function runProcess(bin, args, { input = "", cwd, timeoutMs, env = process.env }) {
   return new Promise((resolve, reject) => {
@@ -174,7 +174,7 @@ export function runProcess(bin, args, { input = "", cwd, timeoutMs, env = proces
   });
 }
 
-// ---- Kept output of a lab that timed out or exited non-zero (0.4.14) ----
+// ---- Kept output of a lab that timed out or exited non-zero (0.6.0) ----
 //
 // Stored on its cc_reviews row as `output`: per stream a header line, then exactly the number of
 // characters the header states. Each header ends `, N chars follow`, so a reader slices by length

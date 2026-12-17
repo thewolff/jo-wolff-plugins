@@ -1,4 +1,4 @@
-// review-timeout.test.mjs — review.timeoutSeconds per lab (0.4.14), and a timed-out or failed
+// review-timeout.test.mjs — review.timeoutSeconds per lab (0.6.0), and a timed-out or failed
 // lab's output kept on its cc_reviews row. Fake labs are /bin/sh stubs; slow ones sleep under a
 // short `timeoutMs` fallback passed to runReview in process, never under the 60 s config floor.
 

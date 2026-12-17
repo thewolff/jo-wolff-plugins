@@ -1324,7 +1324,7 @@ export async function runReview({ db, dbPath, cwd, env = process.env, config, la
     } else if (r.verdict === "pass-with-nits") out.push(`${lab}: pass with nits${model}: ${countsText(severityCounts(r.items))}${r.reason ? ` · ${r.reason}` : ""}`, indent(r.findings));
     else if (r.verdict === "unavailable") out.push(`${lab}: unavailable: ${r.reason}`);
     else out.push(`${lab}: pass${model}${r.reason ? ` · ${r.reason}` : ""}`);
-    // A lab that timed out or exited non-zero: each stream's byte count and last lines (0.4.14).
+    // A lab that timed out or exited non-zero: each stream's byte count and last lines (0.6.0).
     if (r.output) out.push(indent(keptOutputLines(r.output).join("\n")));
     for (const it of judged) out.push(`  judge ${it.judge}: ${itemLine(it)} (round ${fromRound})`);
     for (const it of r.items ?? []) if (it.dismissed && it.dismissed.sha !== head) out.push(`  dismissed carried: ${it.id} (${lab}, ${it.dismissed.disposition}, from ${short(it.dismissed.sha)})`);

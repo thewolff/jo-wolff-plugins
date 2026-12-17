@@ -491,7 +491,7 @@ export const MIGRATIONS = [
       CREATE INDEX IF NOT EXISTS cc_dismissals_at ON cc_dismissals (at);
     `);
   },
-  // 13 (0.4.14): a review lab's kept output. A lab that timed out or exited non-zero keeps each
+  // 13 (0.6.0): a review lab's kept output. A lab that timed out or exited non-zero keeps each
   // stream's byte count and last 8 KiB here (lib/review/common.mjs renderKeptOutput); every other
   // row leaves it NULL. Added only when absent, so a store from another line's 13 passes through.
   (db) => {
