@@ -302,6 +302,67 @@ test("severity parsing: tagged, untagged and mixed items; nits only is pass-with
   assert.equal(parseReply("**PASS**").verdict, "pass");
 });
 
+// 0.5.2: an all-clear may list what the reviewer could not check, each line starting "Not checked:".
+// Anything else after PASS, and any prose all-clear, stays one should finding with the reply kept.
+test("all-clear: PASS then only Not checked: lines is pass-with-nits with one nit holding those lines", async () => {
+  const { parseReply } = await import("../lib/review/common.mjs");
+  const one = parseReply("PASS\nNot checked: the migration against a real database.");
+  assert.deepEqual(one, { verdict: "pass-with-nits", findings: "PASS\nNot checked: the migration against a real database.", items: [{ severity: "nit", text: "Not checked: the migration against a real database." }] });
+  const several = parseReply("**PASS**\n\nNot checked: callers outside the diff.\n- not checked: the shell script on Linux.\n**Not checked:** the README example.");
+  assert.equal(several.verdict, "pass-with-nits");
+  assert.equal(several.items.length, 1);
+  assert.equal(several.items[0].severity, "nit");
+  assert.equal(several.items[0].text, "Not checked: callers outside the diff.\n- not checked: the shell script on Linux.\n**Not checked:** the README example.");
+  assert.match(several.findings, /^\*\*PASS\*\*\n/);
+});
+
+test("all-clear: the prompt's last line states the all-clear format", async () => {
+  const { PROMPT } = await import("../lib/review/common.mjs");
+  assert.equal(PROMPT.split("\n").at(-1), 'If you find nothing worth fixing, the first line of your reply is the single word PASS. After it, the only thing allowed is what you could not check, each on its own line starting with "Not checked:". Any other text is recorded as a finding and blocks the change.');
+});
+
+test("all-clear: a lone PASS is unchanged", async () => {
+  const { parseReply } = await import("../lib/review/common.mjs");
+  for (const t of ["PASS", " pass. ", "**PASS**", "PASS\n\n"]) assert.deepEqual(parseReply(t), { verdict: "pass", findings: null, items: [] }, t);
+});
+
+test("all-clear: PASS followed by any other line stays a finding", async () => {
+  const { parseReply } = await import("../lib/review/common.mjs");
+  const defect = parseReply("PASS\napi.js:40 leaks access tokens.");
+  assert.equal(defect.verdict, "findings");
+  assert.deepEqual(defect.items, [{ severity: "should", text: "PASS\napi.js:40 leaks access tokens." }]);
+  const after = parseReply("PASS\nNot checked: the retry path.\napi.js:40 leaks access tokens.");
+  assert.equal(after.verdict, "findings");
+  assert.deepEqual(after.items.map((i) => i.severity), ["should"]);
+  assert.equal(after.findings, "PASS\nNot checked: the retry path.\napi.js:40 leaks access tokens.");
+  const numbered = parseReply("PASS\n1. [blocking] x");
+  assert.equal(numbered.verdict, "findings");
+  assert.deepEqual(numbered.items, [{ severity: "blocking", text: "x" }]);
+});
+
+test("all-clear: prose all-clears and prose findings stay one should finding, as before", async () => {
+  const { parseReply } = await import("../lib/review/common.mjs");
+  const prose = [
+    "No actionable bugs found. The review also identified a security vulnerability: api.js:40 logs access tokens.",
+    // The five recorded prose all-clears (first sentence as recorded, second sentence plausible).
+    "No concrete correctness bug found in the supplied diff. I could not verify the callers of parseRow, which are outside the diff.",
+    "No concrete correctness findings in the supplied diff. The migration was not run, so its behaviour on existing rows is unverified.",
+    "No actionable bugs found in the supplied diff. Not verified: how the new flag interacts with the cache.",
+    "No actionable findings in the supplied diff. I did not check the shell script on Linux.",
+    "No actionable defects found in the supplied diff. Test coverage for the error path could not be confirmed from the diff alone.",
+    // Three recorded prose findings.
+    "**CLAIM** [P2] Preserve the Spotlight kind when the story is re-ranked. The diff drops it in rank.js:88.",
+    "**CLAIM** **[P1] Exclude invalid stories** from the feed before paging. feed.js:120 pages first.",
+    "I found two bugs worth fixing before merge. Review coverage is limited to the diff; feed.js:40 and rank.js:12 are both affected.",
+  ];
+  for (const t of prose) {
+    const r = parseReply(t);
+    assert.equal(r.verdict, "findings", t);
+    assert.equal(r.findings, t);
+    assert.deepEqual(r.items, [{ severity: "should", text: t }], t);
+  }
+});
+
 test("review loop: pass-with-nits allows with a notice listing the nits", () => {
   const b = repo();
   review(b, [], { LEDGER_REVIEW_BIN_CODEX: stub(b, "codex", "1. [nit] a.txt:1 trailing space") });
