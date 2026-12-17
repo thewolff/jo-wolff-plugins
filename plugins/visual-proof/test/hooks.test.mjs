@@ -94,6 +94,23 @@ test("blocked once, then finishing again without proof is allowed, the person se
   }
 });
 
+test("a turn another plugin's Stop hook sent back, and an edit made during a retry, still get their one block", () => {
+  const b = box();
+  try {
+    const env = claudeEnv(b.env);
+    const again = { stop_hook_active: true };
+    runHook("post-tool-use.mjs", editPayload(b.work, "a.html"), env);
+    assert.ok(blocked(runHook("stop.mjs", stopPayload(b.work, "Done.", again), env)), "never blocked by this plugin yet");
+    runHook("post-tool-use.mjs", editPayload(b.work, "b.html", { tool_use_id: "toolu_retry" }), env);
+    assert.ok(blocked(runHook("stop.mjs", stopPayload(b.work, "Done.", again), env)), "a new edit during the retry");
+    const last = runHook("stop.mjs", stopPayload(b.work, "Done.", again), env);
+    assert.match(last.json.systemMessage, /2 visible change\(s\) finished without proof/);
+    assert.deepEqual(owed(env), []);
+  } finally {
+    b.done();
+  }
+});
+
 test("a spent claim without stop_hook_active (the session was killed and resumed) settles as unproved too", () => {
   const b = box();
   try {

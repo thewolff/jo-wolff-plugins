@@ -9,7 +9,7 @@
 // something visible (…) and this message shows no capture taken since. … add a line
 // \`Visual proof: <absolute path to the image or video> — <what it shows>\` … To turn this off,
 // set \`"mode": "off"\` in \`~/.config/visual-proof/config.json\`.` When the agent finishes again
-// without one (stop_hook_active, or the claim already spent), the turn is allowed, the edits are
+// without one (the claim is spent), the turn is allowed, the edits are
 // settled as unproved, and the person sees one line: `visual-proof: N visible change(s) finished
 // without proof: <files>`. A subagent still running (background_tasks) keeps it quiet: the parent
 // stops again when the helper finishes. Observe mode records what it would have done and says
@@ -55,7 +55,6 @@ export function handle(input, { env = process.env, testHooks = {} } = {}) {
       mode: cfg.mode,
       log,
       text: typeof input.last_assistant_message === "string" ? input.last_assistant_message : "",
-      stopHookActive: input.stop_hook_active === true,
       backgroundTasks: input.background_tasks,
       home: env.HOME,
       cwd: typeof input.cwd === "string" ? input.cwd : null,

@@ -1,7 +1,7 @@
 // verdict.mjs — the one decision both gates call: Stop on the final message, and the Band reply
 // gate (PreToolUse on mcp__jam__jam_reply_to_message) on the reply's text.
 //
-//   decide({ gate, mode, log, text, stopHookActive, backgroundTasks, home }, { claim, observe })
+//   decide({ gate, mode, log, text, backgroundTasks, home }, { claim, observe })
 //
 // In order, first match wins:
 //   1. mode off, or no unsettled visible edit                       → { kind: "quiet" }
@@ -11,11 +11,13 @@
 //      (Stop settles the ids; the Band gate saves them as a candidate)
 //   4. mode observe                                                  → { kind: "observed", would }
 //      (observe() records it once per last edit; nothing is shown)
-//   5. stop_hook_active is true, or claim() says the last edit's block
+//   5. claim() says the last edit's block
 //      is already spent                                              → { kind: "unproved", ids }
 //      (Stop settles the ids as unproved and shows the person one line; the Band gate allows)
 //   6. claim() made the claim                                        → { kind: "block", ids }
 //   7. claim() could not write                                       → { kind: "claim-failed", error }
+// stop_hook_active is not read: it is also true when another plugin's Stop hook sent the turn back,
+// and the claim already holds each last edit to one block.
 // `ids` are always exactly the unsettled edit records that were read and checked: an edit
 // recorded after the read stays owed whatever the order of the writes.
 
@@ -72,7 +74,7 @@ export function unprovedLine(files) {
 /**
  * @param {object} s
  *   gate: "stop" | "band"; mode: "off" | "observe" | "block"; log: lib/edits.mjs readLog result;
- *   text: the final message or the reply; stopHookActive; backgroundTasks; home (for ~/ paths); cwd
+ *   text: the final message or the reply; backgroundTasks; home (for ~/ paths); cwd
  * @param {object} io
  *   claim(editId) → "claimed" | "spent" | { error }   the shared single-block claim
  *   observe(entry) → anything                          observe mode's record (once per last edit)
@@ -89,11 +91,10 @@ export function decide(s, { claim, observe = () => {}, check = checkProof } = {}
   const result = check(s.text, { lastEdit: last, home: s.home });
   if (result.accepted.length) return { kind: "settled", ids, files, accepted: result.accepted, rejected: result.rejected };
   if (s.mode === "observe") {
-    const would = s.gate === "stop" && s.stopHookActive === true ? "unproved" : "block";
+    const would = "block";
     observe({ gate: s.gate, would, ids, files, lastEditId: last.id, rejected: result.rejected });
     return { kind: "observed", would, ids, files };
   }
-  if (s.gate === "stop" && s.stopHookActive === true) return { kind: "unproved", ids, files };
   const c = claim(last.id);
   if (c === "spent") return { kind: "unproved", ids, files };
   if (c === "claimed") return { kind: "block", ids, files, rejected: result.rejected, lastEditId: last.id };
