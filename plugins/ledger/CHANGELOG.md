@@ -4,6 +4,17 @@ All notable changes to ledger are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Entries before 0.2.1 are the
 "Changes" section of the README (one line per version).
 
+## [0.5.1] - 2026-12-16
+
+### Fixed
+
+- The plugin gate no longer fails a hook that exits before it has read all of its input. When a
+  hook printed its answer and exited without reading a large stdin, Node reported a broken pipe
+  (`EPIPE`) on a process that had run, and the gate called it "could not spawn", so the "write
+  tracking" check failed on Linux CI now and then. An `EPIPE` on a process that has an exit status
+  or a signal is now judged by that exit and by what the hook printed, like any other run. A
+  command that cannot start, and a hook that times out, are reported as before.
+
 ## [0.5.0] - 2026-12-14
 
 ### Changed

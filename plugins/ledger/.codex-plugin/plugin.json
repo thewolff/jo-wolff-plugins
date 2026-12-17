@@ -1,6 +1,6 @@
 {
   "name": "ledger",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "A durable record of the questions an agent asks you and the choices it makes without asking, in one SQLite file; hooks keep every question, answer and decision on a row and gate a push on it.",
   "hooks": "./hooks/hooks.codex.json"
 }
