@@ -34,8 +34,13 @@ dash, an en dash, `-` or `--`.
    - Web app or site: the browser tool's screenshot (the built-in browser pane, Claude in Chrome or
      Playwright's `browser_take_screenshot` with a `filename`). The browser pane and the iOS
      Simulator tools already save to a file and name the path in their result (`[Image: source: …]`);
-     use that path. Without a browser tool: `npx playwright screenshot --full-page <url> /abs/out.png`.
-   - Local HTML file: the same, on its `file:///abs/path/page.html` URL.
+     use that path. Playwright's tool refuses a `filename` outside its own folder: give a bare file
+     name and use the path it reports, inside `.playwright-mcp/` in the repository. Never commit
+     that file, and say in your message where it is; leave the rest of the folder alone.
+   - Local HTML file, or no browser tool: run Chrome itself. It opens `file:///abs/path/page.html`
+     (Playwright's browser tool blocks `file:` pages) and saves anywhere. On macOS:
+     `"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --user-data-dir=<scratchpad>/chrome --window-size=1280,900 --screenshot=/abs/out.png <url>`.
+     Capture the file or page itself, never a copy of its markup.
    - iOS Simulator: `xcrun simctl io booted screenshot /abs/out.png`; for motion,
      `xcrun simctl io booted recordVideo /abs/out.mov` and stop it with Ctrl-C.
    - Android emulator or device: `adb exec-out screencap -p > /abs/out.png`; for motion,
@@ -50,7 +55,7 @@ dash, an en dash, `-` or `--`.
 
 ## When this can't run
 
-- **No browser tool, no `npx playwright`, no simulator or emulator here.** You cannot capture. Write
+- **No browser tool, no Chrome, no simulator or emulator here.** You cannot capture. Write
   `Visual proof: none — <what is missing>` and tell the person which page or screen to look at.
 - **`xcrun simctl` fails with no booted device.** Boot one (`xcrun simctl boot "<device name>"`) or
   write `Visual proof: none — no simulator booted` and say so.

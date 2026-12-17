@@ -6,6 +6,15 @@ here and a `## Changes in <version>` section to README.md: ledger's `gate check`
 fails naming whichever is missing. The repository root README names the plugin only, never a
 version, and changes only when a plugin is added, removed, or its purpose changes.
 
+## [0.1.1]
+
+### Fixed
+
+- `skills/visual-proof/SKILL.md`: the capture steps for a local HTML file and for Playwright's
+  browser tool. That tool blocks `file:` pages and saves only inside its own folder, so an agent
+  following 0.1.0 captured a copy of the page's markup and left a folder in the repository. The
+  steps now run Chrome from the command line for a local file.
+
 ## [0.1.0]
 
 ### Added

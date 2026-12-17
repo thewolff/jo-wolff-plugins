@@ -1,7 +1,7 @@
 {
   "name": "visual-proof",
   "description": "When an agent has changed something you can see, its last message shows you a screenshot or video taken after the change, or says in one line why there is nothing to show.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "author": { "name": "Jo Wolff" },
   "license": "MIT",
   "repository": "https://github.com/thewolff/jo-wolff-plugins",
