@@ -4,6 +4,23 @@ All notable changes to ledger are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Entries before 0.2.1 are the
 "Changes" section of the README (one line per version).
 
+## [0.5.2] - 2026-12-16
+
+### Fixed
+
+- The Stop ask rule no longer bounces a reply that relays another folder's open question with
+  small wording changes. The reply and the question are compared after ignoring case, bold,
+  backticks, double quotes, underscores at a word edge, trailing punctuation and the words a, an
+  and the. The match is still on whole words; a different question still bounces, and a question
+  body with nothing left after folding never matches.
+
+### Changed
+
+- The review prompt now states how to report nothing found: `PASS` on the first line, then only
+  lines starting `Not checked:` for what the reviewer could not check. Such a reply is recorded as
+  `pass-with-nits` with one nit holding those lines. A lone `PASS` is recorded as before. Any
+  other text after `PASS`, and an all-clear written as prose, is still one `should` finding.
+
 ## [0.5.1] - 2026-12-16
 
 ### Fixed
