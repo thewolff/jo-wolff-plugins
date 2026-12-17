@@ -122,6 +122,10 @@ Gaps Jo accepted (2026-12-14):
 - **G1:** no model-switch nudge on Codex: Codex has no PostModelSwitch event.
 - **G9:** Codex runs a hook only after you trust it in `/hooks`, and again after its file changes.
 
+## Changes in 0.2.3
+
+Fix: the live canary scrubs the bare `COORDINATOR` key and `PLUGIN_ROOT` from the environment it hands to hooks and sessions, as it already did `COORDINATOR_*`. See [CHANGELOG.md](CHANGELOG.md).
+
 ## Changes in 0.2.2
 
 Docs only: a Codex section. See the Codex section above and [CHANGELOG.md](CHANGELOG.md).
