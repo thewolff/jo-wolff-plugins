@@ -35,8 +35,8 @@ dash, an en dash, `-` or `--`.
      Playwright's `browser_take_screenshot` with a `filename`). The browser pane and the iOS
      Simulator tools already save to a file and name the path in their result (`[Image: source: …]`);
      use that path. Playwright's tool refuses a `filename` outside its own folder: give a bare file
-     name, use the path it reports, and delete the `.playwright-mcp/` folder it left in the
-     repository once the person has the picture.
+     name and use the path it reports, inside `.playwright-mcp/` in the repository. Never commit
+     that file, and say in your message where it is; leave the rest of the folder alone.
    - Local HTML file, or no browser tool: run Chrome itself. It opens `file:///abs/path/page.html`
      (Playwright's browser tool blocks `file:` pages) and saves anywhere. On macOS:
      `"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --user-data-dir=<scratchpad>/chrome --window-size=1280,900 --screenshot=/abs/out.png <url>`.
