@@ -4,6 +4,12 @@ All notable changes to plugin-kit are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases before 0.1.2 are described in
 the README's "Changes in" sections.
 
+## [0.5.1] - 2026-12-16
+
+### Fixed
+
+- `lib/live-run.mjs` (the live canary) no longer passes `PLUGIN_KIT` or `PLUGIN_ROOT` to the hook sandbox or the live session. It already dropped every `PLUGIN_KIT_*` and `LEDGER_*` variable, but kept the bare `PLUGIN_KIT` and `PLUGIN_ROOT`. `PLUGIN_ROOT` is set by Codex for its hooks, and `lib/harness.mjs` reads it as "this is Codex", so a canary started from a Codex hook ran the Claude session's hooks in Codex form. `lib/live-run.mjs` is also the copy `new-plugin.mjs` writes into every scaffolded plugin, so new plugins start with the fix. A new test, `test/live-run-env.test.mjs`, runs a stub `claude` and checks that the child sees none of them.
+
 ## [0.5.0] - 2026-12-14
 
 ### Changed
