@@ -67,25 +67,29 @@ const ARTICLES = new Set(["a", "an", "the"]);
 
 /**
  * `text` folded for the relay match: lower case; `*`, backticks and double quotes (straight and
- * curly) removed, and `_` at a word edge; `. , : ; ! ?` removed before whitespace or the end; the
- * words a, an, the dropped; whitespace collapsed; one space of padding each side, so a `includes`
- * on two folded texts is a whole-word match. '' when nothing is left.
+ * curly) removed, and `_` at a word edge; `. , : ; !` removed before whitespace or the end, where a
+ * `?` is kept as a word of its own, so a question never matches a statement with the same words;
+ * the words a, an, the dropped; whitespace collapsed; one space of padding each side, so a
+ * `includes` on two folded texts is a whole-word match. '' when no word is left.
  */
 function foldRelay(text) {
   const words = String(text ?? "")
     .toLowerCase()
     .replace(/[*`"\u201c\u201d]/g, "")
     .replace(/(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, "")
-    .replace(/[.,:;!?]+(?=\s|$)/g, "")
+    .replace(/[.,:;!?]+(?=\s|$)/g, (m) => (m.includes("?") ? " ?" : ""))
     .split(/\s+/)
     .filter((w) => w && !ARTICLES.has(w));
-  return words.length ? ` ${words.join(" ")} ` : "";
+  return words.some((w) => w !== "?") ? ` ${words.join(" ")} ` : "";
 }
 
+/** `text` in lower case with whitespace collapsed, for a verbatim match where a dash joins the body to other text. */
+const flat = (text) => String(text ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+
 /**
- * Whether `text` repeats the body of an open or held question from another folder, both folded
- * by foldRelay: the reply is relaying that question to the human, not asking one. A body that
- * folds to nothing never matches.
+ * Whether `text` repeats the body of an open or held question from another folder, verbatim
+ * (flat) or folded (foldRelay): the reply is relaying that question to the human, not asking one.
+ * A body that folds to nothing never matches.
  */
 function relaysElsewhere(db, cwd, text) {
   const hay = foldRelay(text);
@@ -93,7 +97,7 @@ function relaysElsewhere(db, cwd, text) {
   for (const questions of elsewhereQuestions(db, cwd).values()) {
     for (const q of questions) {
       const needle = foldRelay(q.body);
-      if (needle && hay.includes(needle)) return true;
+      if (needle && (hay.includes(needle) || flat(text).includes(flat(q.body)))) return true;
     }
   }
   return false;

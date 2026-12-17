@@ -150,7 +150,7 @@ test("708406d0: no --default means no default — none is echoed, none is listed
 // remote database?" and the reply relayed it as "should the trial use a local or a remote
 // database?". The extra "a" broke the verbatim match and the ask rule bounced a relay. 0.5.2
 // compares folded text (foldRelay): case, bold, backticks, double quotes, word-edge underscores,
-// trailing punctuation and the words a, an, the are ignored; nothing else is.
+// trailing punctuation other than a question mark and the words a, an, the are ignored.
 const RELAY_BODY = "Should the trial use a Local or remote database?";
 const relayStop = (reply, body = RELAY_BODY) => {
   const box = sandbox();
@@ -169,7 +169,7 @@ test("relay: bold, curly-quoted and article variants of the body pass", () => {
     "Another window is waiting on you: Should the trial use a **local** or **remote** database? Default remote.",
     "Another window is waiting on you: Should the trial use a “local” or “remote” database? Default remote.",
     "Another window is waiting on you: Should the trial use the local or the remote database? Default remote.",
-    "Another window is waiting on you: Should the trial use a `local` or _remote_ database! Which do you want? Default remote.",
+    "Another window is waiting on you: Should the trial use a `local` or _remote_ database? Which do you want? Default remote.",
   ];
   const bounced = replies.filter((reply) => relayStop(reply).out !== "");
   assert.deepEqual(bounced, []);
@@ -183,4 +183,20 @@ test("relay: a different question sharing most words still bounces", () => {
 test("relay: a body made only of articles and punctuation never exempts a reply", () => {
   const r = relayStop("The a, an. Should I deploy to staging or production? Tell me which one you want.", "The a, an.");
   assert.equal(r.json?.decision, "block", r.out);
+});
+
+test("relay: a short question body in a statement does not exempt a new question", () => {
+  const r = relayStop("The helper supports local or remote storage. Should the helper use local or remote for dev?", "Local or remote?");
+  assert.equal(r.json?.decision, "block", r.out);
+  assert.equal(relayStop("Another window is waiting on you: local or the remote? Should I record your answer here?", "Local or remote?").out, "");
+});
+
+test("relay: a body made only of articles and a question mark never exempts a reply", () => {
+  const r = relayStop("Should I deploy to staging or production? Tell me which one you want.", "The a?");
+  assert.equal(r.json?.decision, "block", r.out);
+});
+
+test("relay: a verbatim body joined to other text by a dash still passes", () => {
+  const body = "Should I deploy the trial now?";
+  assert.equal(relayStop("Another window is waiting on your answer—should I deploy the trial now? Default no.", body).out, "");
 });

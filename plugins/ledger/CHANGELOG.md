@@ -10,9 +10,10 @@ All notable changes to ledger are recorded here. The format follows
 
 - The Stop ask rule no longer bounces a reply that relays another folder's open question with
   small wording changes. The reply and the question are compared after ignoring case, bold,
-  backticks, double quotes, underscores at a word edge, trailing punctuation and the words a, an
-  and the. The match is still on whole words; a different question still bounces, and a question
-  body with nothing left after folding never matches.
+  backticks, double quotes, underscores at a word edge, trailing punctuation other than a
+  question mark, and the words a, an and the. The match is still on whole words; a different
+  question, or a statement using the same words, still bounces, and a question body with nothing
+  left after folding never matches.
 
 ### Changed
 
