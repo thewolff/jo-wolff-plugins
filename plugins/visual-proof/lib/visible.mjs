@@ -394,7 +394,8 @@ const LEADING = new Set(["{", "!", "if", "elif", "then", "else", "while", "until
 /**
  * Every file a shell command writes through `>`, `>>`, `tee`, `sed -i` or `perl -i`:
  * [{ path, base }], `base` being the folder an earlier `cd` moved to (null: the payload's cwd). A
- * `cd` inside `( … )` ends with the parentheses, and one in a pipeline ends with its part of it.
+ * `cd` inside `( … )` ends with the parentheses, one in a pipeline ends with its part of it, and one sent
+ * to the background with `&` never reaches what follows.
  * Targets holding a variable or substitution, and /dev paths, are left out.
  */
 export function bashTargets(command) {
@@ -409,6 +410,7 @@ export function bashTargets(command) {
   let base = null;
   const outer = [];
   let pipeStart = null;
+  let listStart = null;
   const add = (w) => {
     if (!w || w.hasVar || !w.v || w.v.startsWith("/dev/")) return;
     out.push({ path: w.v, base });
@@ -431,6 +433,7 @@ export function bashTargets(command) {
     if (words[0] && !words[0].quoted && ["sudo", "command", "env", "nohup", "time"].includes(words[0].v)) words.shift();
     const name = words[0]?.v;
     const args = words.slice(1);
+    if (name === "cd") while (args[0] && /^(?:--|-[LPe@qs]+)$/.test(args[0].v)) args.shift();
     if (name === "cd" && args[0] && !args[0].hasVar) {
       const d = args[0].v;
       base = isAbsolute(d) ? d : base ? join(base, d) : d;
@@ -451,7 +454,9 @@ export function bashTargets(command) {
     if (t.v === "(") outer.push(base);
     else if (t.v === ")" && outer.length) base = outer.pop();
     if (t.v === "|") base = pipeStart;
-    else pipeStart = base;
+    else if (t.v === "&") base = listStart;
+    if (t.v !== "|") pipeStart = base;
+    if (!["|", "&&", "||"].includes(t.v)) listStart = base;
   }
   flush();
   return out;
