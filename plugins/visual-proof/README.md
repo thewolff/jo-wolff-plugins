@@ -53,7 +53,8 @@ itself lives there.
 
 **`hooks/post-tool-use.mjs`** (Edit, Write, MultiEdit, Bash, apply_patch, and the Band reply tool)
 records each visible file a call changed in the session's edit log. For Bash it reads only the
-targets of `>`, `>>`, `tee`, `sed -i` and `perl -i`. A helper's edits arrive with the parent's
+targets of `>`, `>>`, `tee`, `sed -i` and `perl -i`, and only those that exist and changed in the
+last 10 minutes. A helper's edits arrive with the parent's
 session id, so the parent owes their proof. For a Band reply it settles what the reply showed, once
 the reply's result says it was delivered. It prints nothing.
 
