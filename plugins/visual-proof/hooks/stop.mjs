@@ -4,7 +4,7 @@
 //
 // What it does: runs lib/verdict.mjs decide() on last_assistant_message against the session's
 // unsettled visible edits. A message with an accepted `Visual proof:` line settles exactly the
-// edits it was checked against. Without one, the turn is blocked once per last edit (the claim in
+// edits it was checked against; an invalid line beside it is named to the person. Without one, the turn is blocked once per last edit (the claim in
 // lib/edits.mjs, shared with the Band reply gate) with the reason `visual-proof: you changed
 // something visible (…) and this message shows no capture taken since. … add a line
 // \`Visual proof: <absolute path to the image or video> — <what it shows>\` … To turn this off,
@@ -30,7 +30,7 @@ import { invokedDirectly, logError, runHook } from "../lib/hook-runner.mjs";
 import { codexRunOptions } from "../lib/harness.mjs";
 import { PLUGIN, offBeforeStdin, readConfig } from "../lib/config.mjs";
 import { claimEdit, observeOnce, readLog, sessionKey, settle } from "../lib/edits.mjs";
-import { blockText, decide, unprovedLine } from "../lib/verdict.mjs";
+import { blockText, decide, rejectedLine, unprovedLine } from "../lib/verdict.mjs";
 
 const EVENT = "Stop";
 const failed = (why) => `${PLUGIN} ${EVENT} failed open: ${why}`;
@@ -77,7 +77,8 @@ export function handle(input, { env = process.env, testHooks = {} } = {}) {
         logError(PLUGIN, EVENT, `could not settle: ${err?.message ?? err}`, env);
         return { systemMessage: failed(`could not record that the proof was given (${err?.message ?? err}); the edits stay owed`) };
       }
-      return null;
+      const note = cfg.mode === "block" ? rejectedLine(d.rejected) : null;
+      return note ? { systemMessage: note } : null;
     }
     case "unproved": {
       try {

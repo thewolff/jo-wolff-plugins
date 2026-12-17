@@ -18,6 +18,6 @@
   },
   "manual": [
     "The Band reply gate in a real Band room, with the plugin installed: a reply after a visible edit with no capture is denied once; the agent captures the page and replies again with a `Visual proof:` line, and that reply posts and settles the edits once its result comes back. This also settles what no fixture shows: whether a Band session loads plugin hooks, and whether its PreToolUse payload has the key set the scenarios use (it is derived, not captured). Not yet checked: it needs the plugin installed.",
-    "A Codex session whose child agent edits a visible file: whether the child's PostToolUse carries the parent's session_id (checked by hand in the 0.1.0 Codex live run, see CHANGELOG.md)."
+    "A Codex session whose child agent edits a visible file: whether the child's PostToolUse carries the parent's session_id is not known. Not yet checked: it needs a live Codex run with a login, by hand."
   ]
 }

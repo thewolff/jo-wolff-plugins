@@ -394,7 +394,7 @@ const LEADING = new Set(["{", "!", "if", "elif", "then", "else", "while", "until
 /**
  * Every file a shell command writes through `>`, `>>`, `tee`, `sed -i` or `perl -i`:
  * [{ path, base }], `base` being the folder an earlier `cd` moved to (null: the payload's cwd). A
- * `cd` inside `( … )` ends with the parentheses.
+ * `cd` inside `( … )` ends with the parentheses, and one in a pipeline ends with its part of it.
  * Targets holding a variable or substitution, and /dev paths, are left out.
  */
 export function bashTargets(command) {
@@ -408,6 +408,7 @@ export function bashTargets(command) {
   const out = [];
   let base = null;
   const outer = [];
+  let pipeStart = null;
   const add = (w) => {
     if (!w || w.hasVar || !w.v || w.v.startsWith("/dev/")) return;
     out.push({ path: w.v, base });
@@ -449,6 +450,8 @@ export function bashTargets(command) {
     flush();
     if (t.v === "(") outer.push(base);
     else if (t.v === ")" && outer.length) base = outer.pop();
+    if (t.v === "|") base = pipeStart;
+    else pipeStart = base;
   }
   flush();
   return out;
