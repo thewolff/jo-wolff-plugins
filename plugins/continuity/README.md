@@ -529,6 +529,10 @@ Gaps Jo accepted (2026-12-14):
 
 - **G9:** Codex runs a hook only after you trust it in `/hooks`, and again after its file changes.
 
+## Changes in 0.5.1
+
+Fix: the live canary scrubs the bare `CONTINUITY` key and `PLUGIN_ROOT` from the environment it hands to hooks and sessions, as it already did `CONTINUITY_*`. See [CHANGELOG.md](CHANGELOG.md).
+
 ## Changes in 0.5.0
 
 Codex support: the Stop ask is exit code 2; PreCompact answers with a notice; the snapshot is restored after a Codex compaction. See the Codex section above and [CHANGELOG.md](CHANGELOG.md).
