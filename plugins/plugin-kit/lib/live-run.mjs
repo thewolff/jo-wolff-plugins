@@ -73,8 +73,8 @@ const SCENARIO_SUFFIX = ".scenario.json";
 
 /**
  * Env keys never passed to a hook or session: the ledger's, the plugin's own prefix and its bare
- * name (SKILL_CHECK=off is a kill switch, as SKILL_CHECK_MODE is), and PLUGIN_ROOT, which Codex
- * sets for its hooks and lib/harness.mjs reads as "this is Codex" before CLAUDE_PLUGIN_ROOT.
+ * name (a plugin may read <PLUGIN>=off as a kill switch), and PLUGIN_ROOT, which Codex sets for
+ * its hooks and lib/harness.mjs reads as "this is Codex" before CLAUDE_PLUGIN_ROOT.
  */
 export function scrubEnv(env, pluginName) {
   const bare = pluginName.toUpperCase().replace(/-/g, "_");
