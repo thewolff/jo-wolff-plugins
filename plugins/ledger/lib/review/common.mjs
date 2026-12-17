@@ -32,7 +32,7 @@ export const PROMPT = [
   "Reply with the findings as a numbered markdown list, one finding per item with the file and line, most serious first.",
   "Start every finding with its severity in square brackets: [blocking] must be fixed before merging, [should] ought to be fixed, [nit] optional polish.",
   `A section headed "${RECEIPT_HEADING}" may precede the diff: the author's receipt of what exists and how it fails. Check every "how it fails" row against the diff: a failure path the receipt states and the code does not have, or a silent failure path in the code the receipt does not name, is a finding tagged [blocking] fault-tolerance: at the start.`,
-  "If you find nothing worth fixing, reply with the single word PASS and nothing else.",
+  'If you find nothing worth fixing, the first line of your reply is the single word PASS. After it, the only thing allowed is what you could not check, each on its own line starting with "Not checked:". Any other text is recorded as a finding and blocks the change.',
 ].join("\n");
 
 /** The receipt section that precedes the diff the labs read: '' when there is no receipt. */
@@ -157,8 +157,13 @@ function tail(text) {
   return t.length > 300 ? `…${t.slice(-300)}` : t || "(no output)";
 }
 
+const PASS_LINE = /^\**\s*pass\s*\**\.?$/i;
+const NOT_CHECKED_LINE = /^(?:[-*+]\s+|\d+[.)]\s+)?\**\s*not checked\s*\**\s*:/i;
+
 /**
- * The reply as a verdict. The single word PASS → pass, no items. Otherwise each numbered list
+ * The reply as a verdict. The single word PASS → pass, no items. PASS on the first non-blank line
+ * and only lines starting "Not checked:" after it (any case, optional list marker or bold) →
+ * pass-with-nits, the reply kept, and one nit holding those lines. Otherwise each numbered list
  * item is one finding, its severity from a leading `[blocking]`, `[should]` or `[nit]` (any case,
  * optionally bold), untagged → should; a reply with no numbered item is one untagged finding.
  * Only nits → `pass-with-nits`; any blocking or should → `findings`.
@@ -167,7 +172,12 @@ function tail(text) {
 export function parseReply(text) {
   const t = String(text ?? "").trim();
   if (!t) throw new Error("empty reply");
-  if (/^\**\s*pass\s*\**\.?$/i.test(t)) return { verdict: "pass", findings: null, items: [] };
+  const lines = t.split("\n").map((l) => l.trim()).filter(Boolean);
+  if (PASS_LINE.test(lines[0])) {
+    const rest = lines.slice(1);
+    if (!rest.length) return { verdict: "pass", findings: null, items: [] };
+    if (rest.every((l) => NOT_CHECKED_LINE.test(l))) return { verdict: "pass-with-nits", findings: t, items: [{ severity: "nit", text: rest.join("\n") }] };
+  }
   const items = parseItems(t);
   const verdict = items.every((i) => i.severity === "nit") ? "pass-with-nits" : "findings";
   return { verdict, findings: t, items };
