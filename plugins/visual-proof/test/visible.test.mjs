@@ -177,6 +177,17 @@ test("Bash: quoted text is not a redirect; a target with a variable is skipped",
   assert.deepEqual(visibleEdits(bash("echo x > 'my page.html'"), noFile), [`${CWD}/my page.html`]);
 });
 
+test("Bash: the home folder is followed in a cd and in a target, however it is written", () => {
+  const home = "/home/jo";
+  const at = (cmd) => visibleEdits(bash(cmd), { ...noFile, home });
+  for (const cmd of ["cd ~/site && echo x > index.html", "cd \"$HOME/site\" && echo x > index.html", "cd ${HOME}/site && echo x > index.html", "cd ~ && cd site && echo x > index.html", "cd && echo x > site/index.html", "cd ~/a/.. && echo x > site/index.html", "echo x > ~/site/index.html", "echo x > \"$HOME/site/index.html\""]) {
+    assert.deepEqual(at(cmd), ["/home/jo/site/index.html"], cmd);
+  }
+  assert.deepEqual(at("echo x > $HOMEPAGE/a.html"), [], "another variable that starts the same");
+  assert.deepEqual(at("echo x > $HOME/$SUB/a.html"), [], "a second variable stays unknown");
+  assert.deepEqual(visibleEdits(bash("echo x > ~/a.html"), noFile), [], "no HOME: nothing to resolve against");
+});
+
 test("Bash: other commands that write are not seen (known limit)", () => {
   assert.deepEqual(visibleEdits(bash("python gen.py && cp a.html b.html && git merge x"), noFile), []);
 });

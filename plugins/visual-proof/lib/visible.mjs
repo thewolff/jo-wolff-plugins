@@ -396,9 +396,10 @@ const LEADING = new Set(["{", "!", "if", "elif", "then", "else", "while", "until
  * [{ path, base }], `base` being the folder an earlier `cd` moved to (null: the payload's cwd). A
  * `cd` inside `( … )` ends with the parentheses, one in a pipeline ends with its part of it, and one sent
  * to the background with `&` never reaches what follows.
- * Targets holding a variable or substitution, and /dev paths, are left out.
+ * `~`, `$HOME` and `${HOME}` are read as `home`. Targets holding any other variable or a
+ * substitution, and /dev paths, are left out.
  */
-export function bashTargets(command) {
+export function bashTargets(command, { home } = {}) {
   if (typeof command !== "string") return [];
   let tokens;
   try {
@@ -411,9 +412,15 @@ export function bashTargets(command) {
   const outer = [];
   let pipeStart = null;
   let listStart = null;
+  // The path a word names, or null when the text alone does not say.
+  const pathOf = (w) => {
+    const rest = /^(?:~|\$HOME|\$\{HOME\})(\/.*)?$/s.exec(w.v);
+    if (rest && (w.hasVar || w.v[0] === "~")) return home && !/[$`]/.test(rest[1] ?? "") ? join(home, rest[1] ?? "") : null;
+    return w.hasVar || !w.v ? null : w.v;
+  };
   const add = (w) => {
-    if (!w || w.hasVar || !w.v || w.v.startsWith("/dev/")) return;
-    out.push({ path: w.v, base });
+    const path = w ? pathOf(w) : null;
+    if (path && !path.startsWith("/dev/")) out.push({ path, base });
   };
   let seg = [];
   const flush = () => {
@@ -434,9 +441,9 @@ export function bashTargets(command) {
     const name = words[0]?.v;
     const args = words.slice(1);
     if (name === "cd") while (args[0] && /^(?:--|-[LPe@qs]+)$/.test(args[0].v)) args.shift();
-    if (name === "cd" && args[0] && !args[0].hasVar) {
-      const d = args[0].v;
-      base = isAbsolute(d) ? d : base ? join(base, d) : d;
+    if (name === "cd") {
+      const d = args[0] ? pathOf(args[0]) : home;
+      if (d) base = isAbsolute(d) ? d : base ? join(base, d) : d;
     } else if (name === "tee") {
       for (const a of args) if (!a.v.startsWith("-")) add(a);
     } else if (name === "sed" || name === "gsed") {
@@ -489,12 +496,8 @@ export function visibleEdits(payload, { readFile = readHead, gitShow = gitShowHe
     const scratchpad = typeof payload.scratchpad_dir === "string" && payload.scratchpad_dir ? payload.scratchpad_dir : null;
     const raw = [];
     if (payload.tool_name === "Bash") {
-      for (const t of bashTargets(shellCommand(payload))) {
-        let p = t.path;
-        if (p === "~" || p.startsWith("~/")) {
-          if (!home) continue;
-          p = join(home, p.slice(1));
-        }
+      for (const t of bashTargets(shellCommand(payload), { home })) {
+        const p = t.path;
         const baseDir = t.base === null ? cwd : isAbsolute(t.base) ? t.base : cwd ? join(cwd, t.base) : null;
         if (!isAbsolute(p) && !baseDir) continue;
         raw.push({ raw: t.path, abs: isAbsolute(p) ? p : resolve(baseDir, p) });
