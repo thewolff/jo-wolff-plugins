@@ -1,5 +1,5 @@
 // test/live-run-env.test.mjs — lib/live-run.mjs keeps the caller's plugin-kit switches out of the
-// live canary: a shell with PLUGIN_KIT set, PLUGIN_KIT=off, PLUGIN_KIT_MODE=off or a Codex PLUGIN_ROOT must not
+// live canary: PLUGIN_KIT, any PLUGIN_KIT_* key and a Codex PLUGIN_ROOT set in the shell must not
 // reach the `claude` child or the hook sandbox (lib/harness.mjs reads PLUGIN_ROOT as "this is
 // Codex" before CLAUDE_PLUGIN_ROOT). A stub `claude` on PATH dumps the environment it was given.
 

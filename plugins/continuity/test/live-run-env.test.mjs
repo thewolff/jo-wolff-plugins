@@ -1,5 +1,5 @@
 // test/live-run-env.test.mjs — lib/live-run.mjs keeps the caller's continuity switches out of the
-// live canary: a shell with CONTINUITY set, CONTINUITY=off, CONTINUITY_MODE=off or a Codex PLUGIN_ROOT must not
+// live canary: CONTINUITY, any CONTINUITY_* key and a Codex PLUGIN_ROOT set in the shell must not
 // reach the `claude` child or the hook sandbox (lib/harness.mjs reads PLUGIN_ROOT as "this is
 // Codex" before CLAUDE_PLUGIN_ROOT). A stub `claude` on PATH dumps the environment it was given.
 
