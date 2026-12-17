@@ -46,14 +46,11 @@ test("4. observe records once through observe() and says nothing", () => {
   assert.equal(d.kind, "observed");
   assert.equal(got[0].would, "block");
   assert.equal(got[0].lastEditId, "t2#0");
-  assert.equal(decide({ ...base, mode: "observe", stopHookActive: true }, { observe: (x) => got.push(x), check: none }).would, "unproved");
   assert.equal(decide({ ...base, mode: "observe" }, { check: ok }).kind, "settled", "an accepted line settles in observe too");
 });
 
-test("5. stop_hook_active or a spent claim: unproved", () => {
-  assert.equal(decide({ ...base, stopHookActive: true }, { claim: () => assert.fail("no claim"), check: none }).kind, "unproved");
+test("5. a spent claim: unproved", () => {
   assert.equal(decide(base, { claim: () => "spent", check: none }).kind, "unproved");
-  assert.equal(decide({ ...base, gate: "band", stopHookActive: true }, { claim: () => "claimed", check: none }).kind, "block", "stop_hook_active is a Stop field");
 });
 
 test("6 and 7. the claim made: block on the last edit; not written: claim-failed", () => {

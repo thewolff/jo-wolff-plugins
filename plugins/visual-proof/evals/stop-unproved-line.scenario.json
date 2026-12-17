@@ -1,5 +1,5 @@
 {
-  "$comment": "Blocked once, then the agent finishes again without proof (stop_hook_active): allowed, the person sees one line, the edits are settled as unproved.",
+  "$comment": "Blocked once, then the agent finishes again without proof: allowed, the person sees one line, the edits are settled as unproved.",
   "event": "Stop",
   "expect": "systemMessage",
   "reason": "visual-proof: 1 visible change(s) finished without proof: `index.html`",
