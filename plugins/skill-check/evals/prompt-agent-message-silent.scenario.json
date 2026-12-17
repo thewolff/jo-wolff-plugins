@@ -1,0 +1,19 @@
+{
+  "$comment": "A turn another agent's message opened (a subagent hand-back or a peer session) prints nothing; its marker records reason agent-message. Synthetic prompt in the transcript opener's shape: the preamble line, then an <agent-message> element.",
+  "event": "UserPromptSubmit",
+  "expect": "silent",
+  "sibling": "prompt-work-injects.scenario.json",
+  "stdin": {
+    "session_id": "${SESSION_ID}",
+    "transcript_path": "${TRANSCRIPT}",
+    "cwd": "${CWD}",
+    "prompt_id": "p-eval-1",
+    "hook_event_name": "UserPromptSubmit",
+    "prompt": "Another Claude session sent a message:\n<agent-message from=\"a0000000000000001\">\n[Subagent hand-back] the retry logic is implemented and the sync worker tests pass\n</agent-message>"
+  },
+  "after": {
+    "commands": [
+      "grep -l \"\\\"reason\\\":\\\"agent-message\\\"\" \"$XDG_STATE_HOME/skill-check/turns/${SESSION_ID}\"/*.marker.json"
+    ]
+  }
+}

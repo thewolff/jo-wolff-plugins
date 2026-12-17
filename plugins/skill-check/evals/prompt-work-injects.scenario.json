@@ -1,0 +1,22 @@
+{
+  "$comment": "A work prompt gets the skill-check line as additionalContext and a checked marker record.",
+  "event": "UserPromptSubmit",
+  "expect": "systemMessage",
+  "reason": "skill-check: before your first tool call",
+  "stdin": {
+    "session_id": "${SESSION_ID}",
+    "transcript_path": "${TRANSCRIPT}",
+    "cwd": "${CWD}",
+    "prompt_id": "p-eval-1",
+    "hook_event_name": "UserPromptSubmit",
+    "prompt": "review the diff in this repo for security problems"
+  },
+  "after": {
+    "exists": [
+      "$XDG_STATE_HOME/skill-check/turns/${SESSION_ID}"
+    ],
+    "commands": [
+      "grep -l \"\\\"status\\\":\\\"checked\\\"\" \"$XDG_STATE_HOME/skill-check/turns/${SESSION_ID}\"/*.marker.json"
+    ]
+  }
+}

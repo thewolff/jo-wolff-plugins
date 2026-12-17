@@ -1,0 +1,49 @@
+{
+  "$comment": "Two Stops for the same session and prompt_id leave exactly one verdict record. Transcript: the captured Band turn (test/fixtures/cc-band-reply.jsonl, 8 work calls, no Skill call, no Skills line).",
+  "event": "Stop",
+  "expect": "silent",
+  "sibling": "stop-block-once.scenario.json",
+  "before": [
+    {
+      "event": "UserPromptSubmit",
+      "stdin": {
+        "session_id": "${SESSION_ID}",
+        "transcript_path": "${TRANSCRIPT}",
+        "cwd": "${CWD}",
+        "prompt_id": "00000000-0000-4000-8000-000000000002",
+        "hook_event_name": "UserPromptSubmit",
+        "prompt": "review the diff in this repo for security problems"
+      }
+    },
+    {
+      "event": "Stop",
+      "stdin": {
+        "session_id": "${SESSION_ID}",
+        "transcript_path": "${TRANSCRIPT}",
+        "cwd": "${CWD}",
+        "prompt_id": "00000000-0000-4000-8000-000000000002",
+        "hook_event_name": "Stop",
+        "stop_hook_active": false,
+        "last_assistant_message": "Replied in the room."
+      }
+    }
+  ],
+  "transcriptFile": "../test/fixtures/cc-band-reply.jsonl",
+  "stdin": {
+    "session_id": "${SESSION_ID}",
+    "transcript_path": "${TRANSCRIPT}",
+    "cwd": "${CWD}",
+    "prompt_id": "00000000-0000-4000-8000-000000000002",
+    "hook_event_name": "Stop",
+    "stop_hook_active": false,
+    "last_assistant_message": "Replied in the room."
+  },
+  "after": {
+    "exists": [
+      "$XDG_STATE_HOME/skill-check/turns/${SESSION_ID}/ddaab74ad3fa2b6c1b02133e3889b6aa.verdict.json"
+    ],
+    "commands": [
+      "test \"$(ls \"$XDG_STATE_HOME/skill-check/turns/${SESSION_ID}\" | grep -c verdict)\" = 1"
+    ]
+  }
+}

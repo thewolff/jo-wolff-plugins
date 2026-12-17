@@ -1,0 +1,27 @@
+{
+  "$comment": "Hand-written, not captured: a Codex PostToolUse payload in the shape of plugin-kit's codex-0.175.0-run2 main/009 (keys copied from it), for a jam_reply_to_message call that Band rejected. The MCP result shape ({content, isError}) follows main/032's probe_echo response plus the MCP isError flag. Replace with a capture when task 8 records one.",
+  "payload": {
+    "session_id": "01a26348-0bd6-7391-88dc-c19f5ef38a5c",
+    "turn_id": "01a26348-0e9a-71f0-8228-96bf6e4e96a8",
+    "transcript_path": "<codex-home>/sessions/2026/12/10/rollout-2026-12-10T20-06-35-01a26348-0bd6-7391-88dc-c19f5ef38a5c.jsonl",
+    "cwd": "<capture>/repo",
+    "hook_event_name": "PostToolUse",
+    "model": "gpt-6.2-sol",
+    "permission_mode": "default",
+    "tool_name": "mcp__jam__jam_reply_to_message",
+    "tool_input": {
+      "message_id": "11111111-1111-4111-8111-111111111111",
+      "text": "On it.\nSkills: research"
+    },
+    "tool_response": {
+      "content": [
+        {
+          "type": "text",
+          "text": "Error: reply rejected"
+        }
+      ],
+      "isError": true
+    },
+    "tool_use_id": "call-rejected-reply-1"
+  }
+}

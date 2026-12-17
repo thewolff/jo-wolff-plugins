@@ -17,7 +17,7 @@ import {
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 /** Every plugin that vendors lib/harness.mjs (D10). */
-const HARNESS_COPIES = ["output-types", "ctx-watch", "brb", "ask-graham", "i-have-audhd", "continuity", "pattern-check"];
+const HARNESS_COPIES = ["output-types", "ctx-watch", "brb", "ask-graham", "i-have-audhd", "continuity", "pattern-check", "skill-check"];
 const REPO = join(HERE, "..", "..", "..");
 const RUN2 = join(HERE, "fixtures", "codex-0.175.0-run2", "records");
 const CLAUDE = join(HERE, "fixtures", "claude-2.1.345-plugin-root");
@@ -185,10 +185,19 @@ const claudeFiles = (list) => list.filter((f) => /^plugins\/[^/]+\/(hooks\/hooks
 // Plan D6 (part 2, reviewed): Ledger's handlers moved from command "node" + args [script] to one command string.
 const d6 = (hooks) => JSON.parse(JSON.stringify(hooks), (k, v) => (v && v.command === "node" && Array.isArray(v.args) && v.args.length === 1 ? (({ args, ...rest }) => ({ ...rest, command: `node "${args[0]}"` }))(v) : v));
 
+// Plugins added to main after b143e15. Each new plugin's PR adds its name here; the list keeps the
+// guard that no plugin that existed at b143e15 silently gains or loses a Claude hook file.
+const ADDED_AFTER_BASE = ["skill-check"];
+
 test("U3 invariant: every plugin's Claude hooks.json and .claude-plugin manifest equal main's at b143e15, except the release version and Ledger's reviewed D6 handler strings", () => {
   const base = claudeFiles(spawnSync("git", ["ls-tree", "-r", "--name-only", CLAUDE_BASE, "plugins"], { cwd: REPO, encoding: "utf8" }).stdout.split("\n"));
-  const head = claudeFiles(readdirSync(join(REPO, "plugins")).flatMap((p) => [`plugins/${p}/hooks/hooks.json`, `plugins/${p}/.claude-plugin/plugin.json`]).filter((f) => existsSync(join(REPO, f))));
+  const all = claudeFiles(readdirSync(join(REPO, "plugins")).flatMap((p) => [`plugins/${p}/hooks/hooks.json`, `plugins/${p}/.claude-plugin/plugin.json`]).filter((f) => existsSync(join(REPO, f))));
+  const added = (f) => ADDED_AFTER_BASE.includes(f.split("/")[1]);
+  const head = all.filter((f) => !added(f));
   assert.deepEqual(head, base, "the set of Claude hook files and manifests changed");
+  for (const p of ADDED_AFTER_BASE) {
+    for (const f of [`plugins/${p}/hooks/hooks.json`, `plugins/${p}/.claude-plugin/plugin.json`]) assert.ok(all.includes(f), `${f}: a plugin listed in ADDED_AFTER_BASE lacks its Claude file`);
+  }
   assert.ok(base.length >= 26, `only ${base.length} files compared`);
   for (const f of base) {
     const then = atBase(f).stdout;

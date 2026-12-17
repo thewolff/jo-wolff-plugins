@@ -29,10 +29,10 @@ test("the Codex shape warnings are exactly the known events Codex lacks", () => 
 
 // brb and ledger: their hooks.json has `modules` (plan D5). output-types and ctx-watch: their
 // Codex-only file adds the declared tool-log recorder (plan U3; ask-graham and brb by the
-// manager's part 4 ruling).
-const CODEX_ONLY = ["ask-graham", "brb", "ctx-watch", "ledger", "output-types", "pattern-check"];
+// manager's part 4 ruling; skill-check by its own plan, 3.2b).
+const CODEX_ONLY = ["ask-graham", "brb", "ctx-watch", "ledger", "output-types", "pattern-check", "skill-check"];
 
-test("ask-graham, brb, ctx-watch, ledger, output-types and pattern-check load a Codex-only hooks file through .codex-plugin/plugin.json; every other plugin loads hooks/hooks.json or none", () => {
+test("ask-graham, brb, ctx-watch, ledger, output-types, pattern-check and skill-check load a Codex-only hooks file through .codex-plugin/plugin.json; every other plugin loads hooks/hooks.json or none", () => {
   const loaded = Object.fromEntries(results.map((r) => [r.plugin, r.files]));
   for (const p of CODEX_ONLY) assert.deepEqual(loaded[p], ["hooks/hooks.codex.json"], p);
   for (const r of results.filter((r) => !CODEX_ONLY.includes(r.plugin))) assert.ok(r.files.length === 0 || (r.files.length === 1 && r.files[0] === "hooks/hooks.json"), `${r.plugin}: ${r.files}`);

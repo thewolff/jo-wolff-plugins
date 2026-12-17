@@ -1,0 +1,13 @@
+{
+  "name": "skill-check",
+  "description": "Asks the agent to name the skills that apply before it works, and records whether it did.",
+  "version": "0.1.0",
+  "author": { "name": "Jo Wolff" },
+  "license": "MIT",
+  "repository": "https://github.com/thewolff/jo-wolff-plugins",
+  "keywords": ["agents", "hooks"],
+  "state": [
+    { "path": "$XDG_STATE_HOME/skill-check", "retentionDays": 30, "prune": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/prune.mjs\"" },
+    { "path": "$XDG_CONFIG_HOME/skill-check/config.json", "kind": "file", "retentionDays": null, "prune": null }
+  ]
+}

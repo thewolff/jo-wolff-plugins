@@ -1,0 +1,34 @@
+{
+  "$comment": "Block mode with the turn directory read-only and the marker already in it (written by setup, as the prompt hook writes it): the verdict record cannot be written, so there is no block, only the failed-open systemMessage. (The block-record-only fault is tested in test/stop.test.mjs with an injected writer.) Transcript: the captured Band turn (test/fixtures/cc-band-reply.jsonl).",
+  "event": "Stop",
+  "expect": "systemMessage",
+  "reason": "skill-check Stop failed open: could not record the verdict",
+  "setup": {
+    "files": {
+      "${XDG_CONFIG_HOME}/skill-check/config.json": "{\"mode\":\"block\"}",
+      "$XDG_STATE_HOME/skill-check/turns/${SESSION_ID}/ddaab74ad3fa2b6c1b02133e3889b6aa.marker.json": "{\"v\":1,\"session\":\"${SESSION_ID}\",\"promptId\":\"00000000-0000-4000-8000-000000000002\",\"key\":\"prompt:00000000-0000-4000-8000-000000000002\",\"harness\":\"claude\",\"at\":\"2026-12-14T00:00:00.000Z\",\"mode\":\"block\",\"status\":\"checked\",\"reason\":null,\"band\":false,\"from\":null,\"transcriptPath\":\"${TRANSCRIPT}\"}\n"
+    },
+    "commands": [
+      "chmod 555 \"$XDG_STATE_HOME/skill-check/turns/${SESSION_ID}\""
+    ]
+  },
+  "transcriptFile": "../test/fixtures/cc-band-reply.jsonl",
+  "stdin": {
+    "session_id": "${SESSION_ID}",
+    "transcript_path": "${TRANSCRIPT}",
+    "cwd": "${CWD}",
+    "prompt_id": "00000000-0000-4000-8000-000000000002",
+    "hook_event_name": "Stop",
+    "stop_hook_active": false,
+    "last_assistant_message": "Replied in the room."
+  },
+  "after": {
+    "absent": [
+      "$XDG_STATE_HOME/skill-check/turns/${SESSION_ID}/ddaab74ad3fa2b6c1b02133e3889b6aa.verdict.json",
+      "$XDG_STATE_HOME/skill-check/turns/${SESSION_ID}/ddaab74ad3fa2b6c1b02133e3889b6aa.block.json"
+    ],
+    "commands": [
+      "chmod 755 \"$XDG_STATE_HOME/skill-check/turns/${SESSION_ID}\""
+    ]
+  }
+}
