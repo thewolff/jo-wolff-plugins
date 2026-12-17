@@ -14,6 +14,7 @@ import {
   blockEnabled,
   configPath,
   extractStatements,
+  hasFileLine,
   judgeEnabled,
   judgeFor,
   judgePrompt,
@@ -168,6 +169,186 @@ test("CLAIM: a fence with the command and its output, a fenced command plus a re
   assert.equal(claim("`$ npm test`"), NEEDS.CLAIM, "a command alone");
   assert.equal(claim("`$ npm test`\nand then it was fine"), NEEDS.CLAIM, "the next line does not open with an arrow");
   assert.equal(claim("the tests exit 0"), NEEDS.CLAIM);
+});
+
+// Shapes taken from statements the blocking hook rejected on 2026-12-14 although each named a real
+// command and its real output (output-types-blocks-review-20261214.md, class (b)).
+test("CLAIM shape 1: an output word anywhere later on the command's line, with words before the quoted output, passes", () => {
+  assert.equal(claim("`shasum -a 256 f` printed the same hash, `682f8e7e`, for both files."), null, "block 4");
+  assert.equal(claim("Receipt: `band doctor` printed 13 lines with `Connected`, 3 with `Failed`."), null, "block 28");
+  assert.equal(claim("`tail -1 /x/jamd.log` still prints the line stamped `2026-12-15T00:25:07Z`."), null, "block 7");
+  assert.equal(claim("`npm test` printed the same hash"), NEEDS.CLAIM, "an output word with nothing quoted after it");
+  assert.equal(claim("`npm test` printed the same hash\n`682f8e7e`"), NEEDS.CLAIM, "the quoted output is on the command's line");
+  assert.equal(claim("`handle()` printed the same hash, `682f8e7e`"), NEEDS.CLAIM, "a symbol is not a command");
+});
+
+test("CLAIM shape 2: the line after the command opening `Output:` or `Result:` with a code span, a double-quoted string or a number passes", () => {
+  assert.equal(claim("Band told me to kill it.\nCommand: `band daemon status`\nOutput: `daemon stuck (pid 39158)`"), null, "block 7");
+  assert.equal(claim("Command: `band daemon status`\nResult: \"daemon running (v0.6.3)\""), null);
+  assert.equal(claim("Command: `wc -l blocks.log`\n- Output: 46"), null, "a number, after a list marker");
+  assert.equal(claim("Command: `band daemon status`\nOutput: it looked fine"), NEEDS.CLAIM, "no span, quote or number on the output line");
+  assert.equal(claim("Nothing was run.\nOutput: `daemon running`"), NEEDS.CLAIM, "an output line with no command before it");
+  assert.equal(claim("Command: `band daemon status`\n\nOutput: `daemon running`"), NEEDS.CLAIM, "the output line follows the command's line directly");
+});
+
+test("CLAIM shape 2: a number counts only when it opens the Output: or Result: value, not when it sits in prose", () => {
+  assert.equal(claim("Command: `wc -l blocks.log`\nOutput: 46"), null, "a bare number");
+  assert.equal(claim("Command: `npm test`\nResult: 3 passed"), null, "a value opening with a number");
+  assert.equal(claim("Command: `wc -l blocks.log`\n**Output:** 46"), null, "a number after a bold label");
+  assert.equal(claim("Command: `npm test`\nOutput: unavailable after 3 retries"), NEEDS.CLAIM, "a digit inside prose");
+  assert.equal(claim("Command: `npm test`\nResult: not captured; see step 2"), NEEDS.CLAIM, "a digit inside prose");
+});
+
+test("CLAIM shape 3: output in double quotes in place of a code span passes", () => {
+  assert.equal(claim("`npx vitest run --project=unit x.test.tsx` printed \"Tests 40 passed (40)\"."), null, "block 46");
+  assert.equal(claim("`npx vitest run x.test.tsx` printed “Tests 40 passed (40)”."), null, "curly quotes");
+  assert.equal(claim("the suite printed \"Tests 40 passed (40)\"."), NEEDS.CLAIM, "quoted output with no command");
+  assert.equal(claim("`npm test` printed \"\"."), NEEDS.CLAIM, "empty quotes are not output");
+});
+
+test("CLAIM shape 4: a command followed by `printed nothing`, `prints nothing`, `no output`, `exited 0` or `exit code N` passes", () => {
+  assert.equal(claim("`git diff --quiet 06e25380 6b9709d1` printed nothing and exited 0."), null, "block 12");
+  assert.equal(claim("`git status --porcelain` prints nothing."), null);
+  assert.equal(claim("`git status --porcelain` gave no output."), null);
+  assert.equal(claim("`npm run lint` exited 0."), null);
+  assert.equal(claim("`npm run lint` failed with exit code 2."), null);
+  assert.equal(claim("it printed nothing and exited 0."), NEEDS.CLAIM, "no command");
+  assert.equal(claim("`resolveJudgeCommand` printed nothing."), NEEDS.CLAIM, "a symbol is not a command");
+  assert.equal(claim("`npm run lint` exited."), NEEDS.CLAIM, "no exit code");
+});
+
+test("CLAIM shape 5: has, ends with, finished with and answered are output words", () => {
+  assert.equal(claim("`band room messages e0e1a60b` ends with `cool. i dont see a question?`."), null, "block 5");
+  assert.equal(claim("`git rebase origin/main` finished with no conflicts, and the new commit is `5f2473bc`."), null, "block 34");
+  assert.equal(claim("`cat /x/config.json` has `\"block\": true`."), null);
+  assert.equal(claim("`curl -s localhost:3000/health` answered `ok`."), null);
+  assert.equal(claim("`npm test` has run."), NEEDS.CLAIM, "an output word with nothing quoted after it");
+});
+
+test("CLAIM shape 6: line N of /abs/path, or lines N-M of it, path in backticks or not, passes like /abs/path:N", () => {
+  assert.equal(claim("The ledger printed it. Line 12 of `/Users/me/review/walkthrough-decisions.md` now holds it."), null, "block 20");
+  assert.equal(claim("see line 41 of /Users/me/repo/src/routes/feeds.ts"), null);
+  assert.equal(claim("lines 391-407 of `/srv/app/plan.md` say so"), null);
+  assert.equal(claim("lines 391–407 of /srv/app/plan.md say so"), null, "en dash");
+  assert.equal(claim("line 12 of `walkthrough-decisions.md` holds it"), NEEDS.CLAIM, "a relative path");
+  assert.equal(claim("line 12 of src/routes/feeds.ts holds it"), NEEDS.CLAIM, "a relative path, no backticks");
+  assert.equal(claim("line 12 of ~/repo/feeds.ts holds it"), NEEDS.CLAIM, "a ~/ path");
+  assert.equal(claim("line 12 of the decisions file holds it"), NEEDS.CLAIM, "no path");
+  assert.equal(claim("From the same file, lines 467–476."), NEEDS.CLAIM, "lines with no file");
+  assert.equal(claim("the route is in /Users/me/repo/src/routes/feeds.ts"), NEEDS.CLAIM, "a bare absolute path with no line");
+});
+
+test("CLAIM shape 7: a command's output as a bulleted list passes where the same output as prose or a code block would", () => {
+  assert.equal(claim("`git log --oneline 06e25380..HEAD` printed three local commits:\n- `7c9d71a6`: the video slide re-renders.\n- `509c0ee7`: the test restores its stub."), null, "block 21");
+  assert.equal(claim("`git log --oneline origin/main..HEAD` in `/x/eng-3081` printed four commits:\n- `5b4b84e0`: the video re-renders;"), null, "block 39");
+  assert.equal(claim("`npm test` printed:\n* tests 134\n* pass 134"), null, "a star bullet");
+  assert.equal(claim("Command: `band daemon status`\nOutput:\n- daemon running (v0.6.3)"), null, "a bare Output: line then the list");
+  assert.equal(claim("printed three local commits:\n- `7c9d71a6`\n- `509c0ee7`"), NEEDS.CLAIM, "a bulleted list with no command");
+  assert.equal(claim("- `7c9d71a6`\n- `509c0ee7`"), NEEDS.CLAIM, "a bulleted list alone");
+  assert.equal(claim("`git log --oneline` printed three local commits:"), NEEDS.CLAIM, "a command with no output");
+  assert.equal(claim("`git log --oneline` printed three local commits:\n\n- `7c9d71a6`"), NEEDS.CLAIM, "the list follows the command's line directly");
+  assert.equal(claim("`git log --oneline` printed three local commits.\n- `7c9d71a6`"), NEEDS.CLAIM, "no colon introduces the list");
+  assert.equal(claim("Summarised from `git -C /x show c4ebd9d:plan-review.md`, lines 391–407.\n- **Signing up:** in a browser."), NEEDS.CLAIM, "block 18: no output word before the list");
+  assert.equal(claim("an exact copy made with `git -C /x show c4ebd9d:plan.md > /tmp/pr.md`:\n- Line 531 says so."), NEEDS.CLAIM, "block 24: no output word before the list");
+  assert.equal(claim("`handle()` printed:\n- null"), NEEDS.CLAIM, "a symbol is not a command");
+  assert.equal(claim("`npm test` printed:\n- "), NEEDS.CLAIM, "an empty list item is not output");
+  assert.equal(claim("I listed the token library's `package.json` in each worktree. Both are 1.6.0:\n- `/x/a/package.json`\n- `/x/b/package.json`"), NEEDS.CLAIM, "block 23: paths only");
+});
+
+test("CLAIM: the on-purpose rejections stay rejected", () => {
+  assert.equal(claim("the route is in /Users/me/repo/src/routes/feeds.ts"), NEEDS.CLAIM, "a bare absolute path with no line");
+  assert.equal(claim("I ran the log command and it showed the three commits."), NEEDS.CLAIM, "a command described in words");
+  assert.equal(claim("`git ls-remote --heads origin codex-parity-strategy` printed 0 lines, so nothing is on GitHub yet."), NEEDS.CLAIM, "block 41: printed 0 lines");
+  assert.equal(claim("Both are 1.6.0:\n- `/x/a/package.json`\n- `/x/b/package.json`"), NEEDS.CLAIM, "paths only");
+});
+
+// Review round 2 of the 0.5.1 shapes: the same-line matchers searched raw text, so an output word
+// inside a code span, inside the command, inside a quoted string or in a later sentence counted.
+// Each row is an unreceipted statement that has to stay rejected.
+const ADVERSARIAL = [
+  ["`npm test` checks the `printed` flag in `config.json`.", "output word inside a code span"],
+  ["`npm test` expects exit code 0 according to `README.md`.", "an exit code described, not observed"],
+  ["`npm test` sets `output:`\n- item", "output word and colon inside a code span, then a list"],
+  ["`npm test` sets `output`:\n- item", "output word inside a code span, colon outside, then a list"],
+  ["$ echo no output", "bare $ command: its own arguments"],
+  ['$ printf "printed nothing"', "bare $ command: a quoted argument"],
+  ["$ echo exit code 0", "bare $ command: exit code in its arguments"],
+  ["$ npm test printed nothing", "bare $ command: the whole line is the command"],
+  ["`echo printed nothing` ran.", "output phrase inside the command span"],
+  ["`grep -c exited 0` ran.", "exit phrase inside the command span"],
+  ['`npm test` (see "exited 0" in the docs) is slow.', "exit phrase inside a quoted string"],
+  ['`npm test` mentions "printed `ok`" somewhere.', "output word and item inside a quoted string"],
+  ["`npm test` checks `a -> b` in the config.", "arrow inside a code span"],
+  ["`npm test` failed. The docs said `ok`.", "output word in a later sentence"],
+  ["`npm test` failed! It printed nothing later.", "nothing-printed in a later sentence"],
+  ["`npm test` has a `--watch` flag.", "has with words before the span"],
+  ["`npm test` should have printed nothing.", "a modal before the result"],
+  ["`npm test` exited 0 according to `README.md`.", "a result attributed to a document"],
+  ["`npm test` is configured with exit code 0.", "exit code after a non-observation word"],
+  ["`npm test` should produce no output.", "no output after a modal"],
+  ["Command: `npm test`\nOutput: unavailable after 3 retries", "a digit inside prose on the Output: line"],
+  ["Command: `npm test`\nResult: not captured; see step 2", "a digit inside prose on the Result: line"],
+  ["Command: `npm test`\nResult: not captured; see `step 2`", "a code span later in prose on the Result: line"],
+  ["`npm test` reads the config:\n- item", "reads is not an output word on the command's line"],
+  ["`npm test` mentions output: `x`", "the noun output is not an output word on the command's line"],
+  ["Command: `npm test` should return:\nOutput: `ok`", "expected output, quoted, on the next line"],
+  ["Command: `npm test` should return:\nResult: 46", "expected output, a number, on the next line"],
+  ["Command: `npm test` should return:\nOutput:\n- ok", "expected output as bullets after a bare Output: line"],
+  ["`npm test` should print these lines:\n- ok", "expected output as bullets after the command's own colon"],
+  ["Command: `npm test` should return:\n→ `ok`", "expected output after an arrow on the next line"],
+  ["`npm test` returns, according to `README.md`:\nOutput: `ok`", "attributed output on the next line"],
+  ["It should be that `npm test` printed `ok`.", "a modal before the command"],
+  ["According to the docs `npm test` printed `ok`.", "an attribution before the command"],
+];
+
+test("CLAIM adversarial table: an output word in a span, in the command, in a quote or in a later sentence is not a result", () => {
+  for (const [text, why] of ADVERSARIAL) assert.equal(claim(text), NEEDS.CLAIM, why);
+});
+
+test("CLAIM adversarial table: one positive per 0.5.1 shape still passes after the masking", () => {
+  const positives = [
+    ["`shasum -a 256 f` printed the same hash, `682f8e7e`, for both files.", "shape 1"],
+    ["Command: `band daemon status`\nOutput: `daemon stuck (pid 39158)`", "shape 2"],
+    ['`npx vitest run x.test.tsx` printed "Tests 40 passed (40)".', "shape 3"],
+    ["`git diff --quiet a b` printed nothing and exited 0.", "shape 4"],
+    ["`band room messages e0e1a60b` ends with `cool. i dont see a question?`.", "shape 5, a sentence end inside the output span"],
+    ["see line 41 of /Users/me/repo/src/routes/feeds.ts", "shape 6"],
+    ["`git log --oneline a..HEAD` printed three local commits:\n- `7c9d71a6`: the slide re-renders.", "shape 7"],
+  ];
+  for (const [text, why] of positives) assert.equal(claim(text), null, why);
+});
+
+test("CLAIM: signed numbers open an Output: or Result: value, and runs of spaces or tabs separate result words", () => {
+  assert.equal(claim("Command: `npm test`\nOutput: -1"), null);
+  assert.equal(claim("Command: `npm test`\nResult: +5"), null);
+  assert.equal(claim("Command: `npm test`\nOutput: −3"), null, "a Unicode minus");
+  assert.equal(claim("`npm test` exited  0"), null, "two spaces");
+  assert.equal(claim("`npm test` exited\t0"), null, "a tab");
+  assert.equal(claim("`npm test` gave  no  output"), null);
+  assert.equal(claim("`band room messages x` ends  with `ok`"), null);
+  assert.equal(claim("`npm test` exited  with  `exit code 1`"), null);
+  assert.equal(claim("`npm test`: no output."), null, "no output opening the command's sentence");
+  assert.equal(claim("`npm test` printed `ok`, so the build will pass."), null, "a modal after the result does not undo it");
+  assert.equal(claim("$ git status --porcelain\n→ (nothing)"), null, "a bare $ command's output on the next line");
+  assert.equal(claim("$ npm test\nOutput: `ok`"), null, "a bare $ command, then an Output: line");
+  assert.equal(claim("The docs were wrong. `npm test` printed `ok`."), null, "a sentence before the command's own sentence is not read");
+});
+
+test("hasFileLine: true for /abs/path:N and for line N of /abs/path; false for a relative path", () => {
+  assert.equal(hasFileLine({ text: "see /srv/app/x.mjs:12" }), true);
+  assert.equal(hasFileLine({ text: "Line 12 of `/srv/app/x.md` holds it" }), true);
+  assert.equal(hasFileLine({ text: "line 12 of x.md holds it" }), false);
+});
+
+// The three class (a) statements from the same review: labelled with no receipt of their own. These are
+// the guard against loosening the rule too far; never weaken them.
+test("CLAIM: the three unreceipted statements from the 2026-12-14 blocks review are still rejected", () => {
+  const block18 = "From the same file, lines 467–476.\n- Two of the plan's rules can't be met by one person: an appeal goes to someone other than the person who acted, and bulk access to member data needs a second approver.\n- A valid takedown request has to be handled within 48 hours, whatever day it arrives. The plan doesn't establish how many people that takes.\n- The plan gives no staffing or cost figures. There's no income at launch.";
+  const block32 = "Nothing was re-checked in this turn: it only cleared a notice. The gate results are those already reported at `fe2238b78593e233b056a666439bcdf7c4aaf295`, with the receipts in `/Users/jowolff/agent-scratch/newdle-web/dataviz-v2-direction-colours-evidence/final-1.6.0/`.";
+  const block41 = "pr-notify logged \"a pull request was opened\" during my last command. That is a false positive: no pull request was opened. The `ls-remote` above shows the branch isn't even on GitHub. It fired on the words \"gh pr create\" in a note I was writing to the handoff file. That's the same Claude-side pr-notify false positive Code Author hit earlier, and it's outside this ticket.";
+  assert.equal(claim(block18), NEEDS.CLAIM, "block 18: a back-reference to a file named elsewhere");
+  assert.equal(claim(block32), NEEDS.CLAIM, "block 32: a hash and a directory");
+  assert.equal(claim(block41), NEEDS.CLAIM, "block 41: a quoted log line with no command");
 });
 
 test("CITE: a URL passes; test/tested/ran/run with a command in code passes; a bare assertion, or the words without a command, does not", () => {
