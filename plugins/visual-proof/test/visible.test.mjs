@@ -130,6 +130,21 @@ test("Bash: perl -i, in clusters", () => {
   assert.deepEqual(visibleEdits(bash("perl -ne 'print' a.css"), noFile), []);
 });
 
+test("Bash: a cd inside parentheses ends with them; one inside braces does not", () => {
+  assert.deepEqual(visibleEdits(bash("(cd tests); echo x > page.html"), noFile), [`${CWD}/page.html`]);
+  assert.deepEqual(visibleEdits(bash("(cd a; (cd b; echo x > x.css); echo x > y.css); echo x > z.css"), noFile), [`${CWD}/a/b/x.css`, `${CWD}/a/y.css`, `${CWD}/z.css`]);
+  assert.deepEqual(visibleEdits(bash("cd sub && (cd tests && ls) && echo x > k.css"), noFile), [`${CWD}/sub/k.css`]);
+  assert.deepEqual(visibleEdits(bash("{ cd sub; echo x > k.css; }; echo x > m.css"), noFile), [`${CWD}/sub/k.css`, `${CWD}/sub/m.css`]);
+  assert.deepEqual(visibleEdits(bash("case $1 in a) echo x > k.css ;; esac"), noFile), [`${CWD}/k.css`]);
+});
+
+test("Bash: quoted options count as options", () => {
+  for (const c of [`sed "-i" "s/a/b/" a.css`, `sed '--in-place' 's/a/b/' a.css`, `sed "-i" "" "-e" "s/a/b/" a.css`, `perl "-pi" "-e" "s/a/b/" a.css`, `if true; then sed -i '' 's/a/b/' a.css; fi`]) {
+    assert.deepEqual(visibleEdits(bash(c), noFile), [`${CWD}/a.css`], c);
+  }
+  assert.deepEqual(visibleEdits(bash(`sed "-n" "1,5p" a.css`), noFile), []);
+});
+
 test("Bash: cd earlier in the command moves the base for relative targets", () => {
   assert.deepEqual(visibleEdits(bash("cd /other/site && sed -i '' 's/a/b/' index.html"), noFile), ["/other/site/index.html"]);
   assert.deepEqual(visibleEdits(bash("cd sub; echo x > a.css"), noFile), [`${CWD}/sub/a.css`]);

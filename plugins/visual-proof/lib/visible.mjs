@@ -312,6 +312,9 @@ function tokenize(command) {
   return out;
 }
 
+// Options are read from the word's value: quotes are gone before sed, perl or tee see their
+// arguments, so `sed "-i"` is `sed -i`.
+
 /** The files `sed` writes, or [] when it has no -i. */
 function sedFiles(args) {
   let inPlace = false;
@@ -319,18 +322,17 @@ function sedFiles(args) {
   const files = [];
   for (let i = 0; i < args.length; i++) {
     const a = args[i].v;
-    const plain = !args[i].quoted;
-    if (plain && a === "--") {
+    if (a === "--") {
       files.push(...args.slice(i + 1));
       break;
     }
-    if (plain && a.startsWith("--")) {
+    if (a.startsWith("--")) {
       if (a.startsWith("--in-place")) inPlace = true;
       else if (a === "--expression" || a === "--file") (script = true), i++;
       else if (a.startsWith("--expression=") || a.startsWith("--file=")) script = true;
       continue;
     }
-    if (plain && a.startsWith("-") && a.length > 1) {
+    if (a.startsWith("-") && a.length > 1) {
       const cluster = a.slice(1);
       for (let j = 0; j < cluster.length; j++) {
         const ch = cluster[j];
@@ -362,7 +364,7 @@ function perlFiles(args) {
   const files = [];
   for (let i = 0; i < args.length; i++) {
     const a = args[i].v;
-    if (!args[i].quoted && a.startsWith("-") && a.length > 1 && a !== "--") {
+    if (a.startsWith("-") && a.length > 1 && a !== "--") {
       const cluster = a.slice(1);
       for (let j = 0; j < cluster.length; j++) {
         const ch = cluster[j];
@@ -386,9 +388,13 @@ function perlFiles(args) {
   return inPlace ? files : [];
 }
 
+// Words that can stand before a command in the same segment.
+const LEADING = new Set(["{", "!", "if", "elif", "then", "else", "while", "until", "do"]);
+
 /**
  * Every file a shell command writes through `>`, `>>`, `tee`, `sed -i` or `perl -i`:
- * [{ path, base }], `base` being the folder an earlier `cd` moved to (null: the payload's cwd).
+ * [{ path, base }], `base` being the folder an earlier `cd` moved to (null: the payload's cwd). A
+ * `cd` inside `( … )` ends with the parentheses.
  * Targets holding a variable or substitution, and /dev paths, are left out.
  */
 export function bashTargets(command) {
@@ -401,6 +407,7 @@ export function bashTargets(command) {
   }
   const out = [];
   let base = null;
+  const outer = [];
   const add = (w) => {
     if (!w || w.hasVar || !w.v || w.v.startsWith("/dev/")) return;
     out.push({ path: w.v, base });
@@ -418,6 +425,7 @@ export function bashTargets(command) {
       words.push(t);
     }
     seg = [];
+    while (words.length && !words[0].quoted && LEADING.has(words[0].v)) words.shift();
     while (words.length && !words[0].quoted && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0].v)) words.shift();
     if (words[0] && !words[0].quoted && ["sudo", "command", "env", "nohup", "time"].includes(words[0].v)) words.shift();
     const name = words[0]?.v;
@@ -426,7 +434,7 @@ export function bashTargets(command) {
       const d = args[0].v;
       base = isAbsolute(d) ? d : base ? join(base, d) : d;
     } else if (name === "tee") {
-      for (const a of args) if (a.quoted || !a.v.startsWith("-")) add(a);
+      for (const a of args) if (!a.v.startsWith("-")) add(a);
     } else if (name === "sed" || name === "gsed") {
       for (const a of sedFiles(args)) add(a);
     } else if (name === "perl") {
@@ -434,8 +442,13 @@ export function bashTargets(command) {
     }
   };
   for (const t of tokens) {
-    if (t.t === "op") flush();
-    else seg.push(t);
+    if (t.t !== "op") {
+      seg.push(t);
+      continue;
+    }
+    flush();
+    if (t.v === "(") outer.push(base);
+    else if (t.v === ")" && outer.length) base = outer.pop();
   }
   flush();
   return out;
