@@ -371,7 +371,11 @@ export function spawnHook(plugin, hook, input, { env: outer = process.env, cwd, 
     const ms = Date.now() - started;
     const label = `${hook.event} hook on ${input.name}`;
     if (r.error?.code === "ETIMEDOUT" || (r.signal === "SIGKILL" && ms >= HOOK_DEADLINE_MS)) return { ok: false, why: `${label}: no exit within ${HOOK_DEADLINE_MS / 1000}s` };
-    if (r.error) return { ok: false, why: `${label}: could not spawn (${r.error.message})` };
+    // A hook that exits before reading all of its stdin makes spawnSync set EPIPE on a process that
+    // ran: it has an exit status or a signal (a spawn that never started has neither). That is the
+    // hook's own exit to judge below, not a spawn failure. Every other error stays one.
+    const ranToExit = r.error?.code === "EPIPE" && (r.status !== null || r.signal !== null);
+    if (r.error && !ranToExit) return { ok: false, why: `${label}: could not spawn (${r.error.message})` };
     if (r.status !== 0) return { ok: false, why: `${label}: exit ${r.status ?? `signal ${r.signal}`}${r.stderr?.trim() ? ` (${cut(r.stderr.trim(), 200)})` : ""}` };
     let json = null;
     if (r.stdout.trim()) {

@@ -955,6 +955,29 @@ test("write tracking: a hook the tracker cannot follow (a shell wrapper that for
   assert.equal(shell.tracking.on, false);
 });
 
+test("spawnHook: a hook that exits before reading a stdin larger than the pipe buffer is judged on its exit status, not reported as could not spawn (EPIPE)", () => {
+  const b = sandbox();
+  const plugin = { name: "early-exit", dir: b.root };
+  const stdin = JSON.stringify({ pad: "x".repeat(4 * 1024 * 1024) });
+  const run = (script) => spawnHook(plugin, { event: "Stop", command: "/bin/sh", args: ["-c", script] }, { name: "healthy", stdin });
+  const ok = run("printf '{}'; exit 0");
+  assert.equal(ok.ok, true, ok.why);
+  const bad = run("exit 3");
+  assert.equal(bad.ok, false);
+  assert.equal(bad.why, "Stop hook on healthy: exit 3");
+  const killed = run("kill -9 $$");
+  assert.equal(killed.ok, false);
+  assert.match(killed.why, /^Stop hook on healthy: exit signal SIGKILL/);
+});
+
+test("spawnHook: a command that does not exist is still could not spawn", () => {
+  const b = sandbox();
+  const stdin = JSON.stringify({ pad: "x".repeat(4 * 1024 * 1024) });
+  const gone = spawnHook({ name: "gone", dir: b.root }, { event: "Stop", command: join(b.root, "no-such-command"), args: ["x"] }, { name: "healthy", stdin });
+  assert.equal(gone.ok, false);
+  assert.match(gone.why, /^Stop hook on healthy: could not spawn \(.*ENOENT/);
+});
+
 test("write tracking: a write through a symlink made outside the state directory to a file inside it is a write there and gets no stateless pass; unlinking, renaming or touching the link itself is not", () => {
   const b = sandbox();
   // On a healthy input the hook links its existing errors.log from its working directory and
