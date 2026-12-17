@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { MAX_LOG_BYTES, prune, resolveDays } from "../scripts/prune.mjs";
 import { ROOT, box, setConfig, stateRoot } from "./helpers.mjs";
@@ -77,4 +77,63 @@ test("the script: --dry-run prints the contract line and removes nothing", () =>
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /^pruned: 1 file\(s\), 10 bytes freed \(dry run\); kept 0$/m);
   assert.ok(existsSync(join(stateRoot(env), "turns", "s1", "a.marker.json")));
+});
+
+// A directory prune cannot read, or an entry it cannot stat, makes the summary untrue: it is
+// named on stderr with its error code, listed in `unread`, and the summary line says incomplete.
+// ENOENT (no state directory yet, or a concurrent delete) is not an error.
+const ROOT_USER = typeof process.getuid === "function" && process.getuid() === 0;
+const PRUNE = join(ROOT, "scripts", "prune.mjs");
+
+function withMode(path, mode, fn) {
+  chmodSync(path, mode);
+  try {
+    return fn();
+  } finally {
+    chmodSync(path, 0o755);
+  }
+}
+
+test("the script: no state directory is a normal first run (exit 0, nothing on stderr)", () => {
+  const { env } = box();
+  const r = spawnSync(process.execPath, [PRUNE], { env, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stderr, "");
+  assert.match(r.stdout, /^pruned: 0 file\(s\), 0 bytes freed; kept 0$/m);
+});
+
+test("an unreadable directory is named with its code, listed in unread, and the run is incomplete", { skip: ROOT_USER && "root reads every directory" }, () => {
+  const { env } = box();
+  const dir = stateRoot(env);
+  put(join(dir, "turns", "s1", "a.marker.json"), 10, 100);
+  put(join(dir, "turns", "s2", "b.marker.json"), 10, 100);
+  const locked = join(dir, "turns", "s2");
+  withMode(locked, 0o000, () => {
+    const r = prune(dir, { days: 30, now: NOW });
+    assert.equal(r.removed, 1);
+    assert.deepEqual(r.unread, [{ path: locked, code: "EACCES" }]);
+    const cli = spawnSync(process.execPath, [PRUNE], { env, encoding: "utf8" });
+    assert.equal(cli.status, 1);
+    assert.match(cli.stderr, new RegExp(`prune: could not read ${locked.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}: EACCES`));
+    assert.match(cli.stdout.trim().split("\n").pop(), /^pruned: 0 file\(s\), 0 bytes freed; kept 0; incomplete: 1 path\(s\) unread$/);
+  });
+});
+
+test("an entry that cannot be stat'ed is named with its code and the run is incomplete", { skip: ROOT_USER && "root stats every entry" }, () => {
+  const { env } = box();
+  const dir = stateRoot(env);
+  put(join(dir, "turns", "s1", "a.marker.json"), 10, 100);
+  const noSearch = join(dir, "turns", "s1");
+  withMode(noSearch, 0o444, () => {
+    const r = prune(dir, { days: 30, now: NOW });
+    assert.equal(r.removed, 0);
+    assert.deepEqual(r.unread, [{ path: join(noSearch, "a.marker.json"), code: "EACCES" }]);
+  });
+});
+
+test("a clean run has an empty unread list", () => {
+  const { env } = box();
+  put(join(stateRoot(env), "turns", "s1", "a.marker.json"), 10, 1);
+  assert.deepEqual(prune(stateRoot(env), { days: 30, now: NOW }).unread, []);
+  assert.deepEqual(prune(join(stateRoot(env), "missing"), { days: 30, now: NOW }).unread, []);
 });

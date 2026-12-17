@@ -16,11 +16,16 @@
 // previous `.1` is replaced, its bytes count as freed). Turn records and the Codex tool log are
 // never renamed (the tool log rotates itself, lib/harness.mjs). errors.log is kept whatever its
 // age. Prints `rotated <path> to <path>.1` per rotation and `pruned: <n> file(s), <bytes> bytes
-// freed` as the last line. Only regular files count: a symlink is never aged, rotated or counted.
+// freed; kept <k>` as the last line. Only regular files count: a symlink is never aged, rotated or counted.
 //
-// How it fails: no state directory → `pruned: 0 file(s), 0 bytes freed`, exit 0. A file that
-// cannot be removed or rotated is counted as kept and named on stderr; exit stays 0. A bad --days
-// → usage on stderr, exit 1; a --days below 14 → the refusal on stderr, exit 1, nothing removed.
+// How it fails: no state directory, or an entry deleted while the walk runs (ENOENT) → a normal
+// run, exit 0. A file that cannot be removed or rotated is counted as kept and named on stderr;
+// exit stays 0, because the summary is still true. A directory that cannot be read or an entry that
+// cannot be stat'ed for any other reason is named on stderr with its error code
+// (`prune: could not read <path>: <code>`), the last line gains `; incomplete: <n> path(s) unread`,
+// and the exit is 1: the counts leave out files the walk never saw, so the ledger canary records
+// the prune as failed rather than as a pass. A bad --days → usage on stderr, exit 1; a --days
+// below 14 → the refusal on stderr, exit 1, nothing removed.
 
 import { lstatSync, readdirSync, realpathSync, renameSync, rmdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
@@ -42,11 +47,19 @@ export function stateDir(env = process.env) {
 
 /**
  * Remove files older than `days` under `dir`, then rotate the logs past `maxBytes`;
- * `{ removed, bytes, kept, rotated }` (`rotated` lists the logs renamed, or named on a dry run).
+ * `{ removed, bytes, kept, rotated, unread }` (`rotated` lists the logs renamed, or named on a dry
+ * run; `unread` lists `{ path, code }` for each directory or entry the walk could not read, ENOENT aside).
  */
 export function prune(dir, { days = 30, now = Date.now(), dryRun = false, maxBytes = MAX_LOG_BYTES } = {}) {
   const cutoff = now - days * 24 * 3_600_000;
-  const out = { removed: 0, bytes: 0, kept: 0, rotated: [] };
+  const out = { removed: 0, bytes: 0, kept: 0, rotated: [], unread: [] };
+  // ENOENT is a missing state directory or a concurrent delete: nothing was there to count.
+  const unread = (p, err) => {
+    if (err?.code === "ENOENT") return;
+    const code = err?.code ?? "UNKNOWN";
+    out.unread.push({ path: p, code });
+    process.stderr.write(`prune: could not read ${p}: ${code}\n`);
+  };
   const logs = [];
   // Files the age walk removed (or, on a dry run, would remove): a `.1` among them is not counted
   // again as replaced by a rotation, so a dry run's totals equal the real run's.
@@ -55,7 +68,8 @@ export function prune(dir, { days = 30, now = Date.now(), dryRun = false, maxByt
     let names;
     try {
       names = readdirSync(d, { withFileTypes: true });
-    } catch {
+    } catch (err) {
+      unread(d, err);
       return;
     }
     for (const e of names) {
@@ -72,7 +86,8 @@ export function prune(dir, { days = 30, now = Date.now(), dryRun = false, maxByt
       let st;
       try {
         st = lstatSync(p);
-      } catch {
+      } catch (err) {
+        unread(p, err);
         continue;
       }
       // Only regular files: a symlink (to a file or a directory) is neither aged, rotated nor counted.
@@ -148,5 +163,7 @@ if (direct) {
   const { days, dryRun = false } = r0;
   const r = prune(stateDir(), { days, dryRun });
   for (const p of r.rotated) process.stdout.write(`${dryRun ? "would rotate" : "rotated"} ${p} to ${p}.1\n`);
-  process.stdout.write(`pruned: ${r.removed} file(s), ${r.bytes} bytes freed${dryRun ? " (dry run)" : ""}; kept ${r.kept}\n`);
+  const incomplete = r.unread.length ? `; incomplete: ${r.unread.length} path(s) unread` : "";
+  process.stdout.write(`pruned: ${r.removed} file(s), ${r.bytes} bytes freed${dryRun ? " (dry run)" : ""}; kept ${r.kept}${incomplete}\n`);
+  if (incomplete) process.exitCode = 1;
 }
