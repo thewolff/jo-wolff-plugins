@@ -3,6 +3,12 @@
 All notable changes to continuity are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.5.1] - 2026-12-16
+
+### Fixed
+
+- `lib/live-run.mjs` (the live canary) no longer passes `CONTINUITY` or `PLUGIN_ROOT` to the hook sandbox or the live session. It already dropped every `CONTINUITY_*` and `LEDGER_*` variable, but kept the bare `CONTINUITY` and `PLUGIN_ROOT`. `PLUGIN_ROOT` is set by Codex for its hooks, and `lib/harness.mjs` reads it as "this is Codex", so a canary started from a Codex hook ran the Claude session's hooks in Codex form. A new test, `test/live-run-env.test.mjs`, runs a stub `claude` and checks that the child sees none of them.
+
 ## [0.5.0] - 2026-12-14
 
 ### Changed

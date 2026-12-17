@@ -29,8 +29,8 @@
 // ${SESSION_ID}, ${XDG_STATE_HOME}, ${XDG_DATA_HOME}, ${XDG_CONFIG_HOME}, ${XDG_CACHE_HOME}.
 //
 // Two phases. The hook phase needs no model: each scenario gets its own sandbox (an empty HOME,
-// XDG dirs and TMPDIR; a `git init`ed work directory; every LEDGER_* and <PLUGIN>_* key of the
-// caller's environment dropped), runs its setup and `before` inputs, then the hooks hooks.json
+// XDG dirs and TMPDIR; a `git init`ed work directory; every LEDGER_*, <PLUGIN>, <PLUGIN>_* and
+// PLUGIN_ROOT key of the caller's environment dropped, here and in live sessions), runs its setup and `before` inputs, then the hooks hooks.json
 // registers for the event (matcher against tool_name), classifies the combined stdout as one
 // outcome and compares it to `expect`. Files left outside the work directory are printed as
 // `wrote: <placeholder path>` lines (the canary keeps them; the retention gate row reads them).
@@ -71,10 +71,15 @@ export const HOOK_DEADLINE_MS = 10_000;
 export const CLI_CONTRACT_SENTINEL = "LIVE-RUN-CLI-CONTRACT-ASK-SENTINEL";
 const SCENARIO_SUFFIX = ".scenario.json";
 
-/** Env keys never passed to a hook or session: the ledger's, and the plugin's own prefix. */
+/**
+ * Env keys never passed to a hook or session: the ledger's, the plugin's own prefix and its bare
+ * name (SKILL_CHECK=off is a kill switch, as SKILL_CHECK_MODE is), and PLUGIN_ROOT, which Codex
+ * sets for its hooks and lib/harness.mjs reads as "this is Codex" before CLAUDE_PLUGIN_ROOT.
+ */
 export function scrubEnv(env, pluginName) {
-  const own = `${pluginName.toUpperCase().replace(/-/g, "_")}_`;
-  return Object.fromEntries(Object.entries(env).filter(([k]) => !k.startsWith("LEDGER_") && !k.startsWith(own)));
+  const bare = pluginName.toUpperCase().replace(/-/g, "_");
+  const own = `${bare}_`;
+  return Object.fromEntries(Object.entries(env).filter(([k]) => !k.startsWith("LEDGER_") && k !== bare && !k.startsWith(own) && k !== "PLUGIN_ROOT"));
 }
 
 /** The hook's stdout as one outcome of OUTCOMES. */
