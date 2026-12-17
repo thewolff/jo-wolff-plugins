@@ -1,0 +1,47 @@
+{
+  "$comment": "The final message names a real PNG taken after the edit: the edit is settled with that path, nothing is shown.",
+  "event": "Stop",
+  "expect": "silent",
+  "sibling": "stop-block-no-proof.scenario.json",
+  "setup": {
+    "commands": [
+      "cp \"${PLUGIN_DIR}/test/fixtures/media/shot.png\" \"${CWD}/shot.png\" && touch -t 209912310000 \"${CWD}/shot.png\""
+    ]
+  },
+  "before": [
+    {
+      "event": "PostToolUse",
+      "stdin": {
+        "session_id": "${SESSION_ID}",
+        "transcript_path": "${TRANSCRIPT}",
+        "cwd": "${CWD}",
+        "hook_event_name": "PostToolUse",
+        "tool_name": "Edit",
+        "tool_use_id": "toolu_e1",
+        "tool_input": {
+          "file_path": "${CWD}/index.html",
+          "old_string": "<h1>hi</h1>",
+          "new_string": "<h1>hello</h1>",
+          "replace_all": false
+        },
+        "tool_response": {
+          "filePath": "${CWD}/index.html"
+        }
+      }
+    }
+  ],
+  "stdin": {
+    "session_id": "${SESSION_ID}",
+    "transcript_path": "${TRANSCRIPT}",
+    "cwd": "${CWD}",
+    "hook_event_name": "Stop",
+    "stop_hook_active": false,
+    "last_assistant_message": "Changed the heading.\n\nVisual proof: ${CWD}/shot.png — the home page with the new heading",
+    "background_tasks": []
+  },
+  "after": {
+    "commands": [
+      "grep -q '\"how\":\"proof\"' \"${XDG_STATE_HOME}/visual-proof/sessions/${SESSION_ID}/edits.jsonl\""
+    ]
+  }
+}

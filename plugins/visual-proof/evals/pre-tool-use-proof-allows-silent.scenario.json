@@ -1,0 +1,58 @@
+{
+  "$comment": "A Band reply naming a real capture taken after the edit is allowed; it saves a candidate and settles nothing until the PostToolUse of the same call says the reply was delivered. The reply payload is derived, not captured: its key set follows output-types' derived Band PreToolUse payload (plugins/output-types/test/fixtures/cc-band-pretooluse-payload.json); the reply results are captured (test/fixtures/jam-reply-results.json).",
+  "event": "PreToolUse",
+  "expect": "silent",
+  "sibling": "pre-tool-use-deny-no-proof.scenario.json",
+  "setup": {
+    "commands": [
+      "cp \"${PLUGIN_DIR}/test/fixtures/media/shot.png\" \"${CWD}/shot.png\" && touch -t 209912310000 \"${CWD}/shot.png\""
+    ]
+  },
+  "before": [
+    {
+      "event": "PostToolUse",
+      "stdin": {
+        "session_id": "${SESSION_ID}",
+        "transcript_path": "${TRANSCRIPT}",
+        "cwd": "${CWD}",
+        "hook_event_name": "PostToolUse",
+        "tool_name": "Edit",
+        "tool_use_id": "toolu_e1",
+        "tool_input": {
+          "file_path": "${CWD}/index.html",
+          "old_string": "<h1>hi</h1>",
+          "new_string": "<h1>hello</h1>",
+          "replace_all": false
+        },
+        "tool_response": {
+          "filePath": "${CWD}/index.html"
+        }
+      }
+    }
+  ],
+  "stdin": {
+    "cwd": "${CWD}",
+    "effort": {
+      "level": "high"
+    },
+    "hook_event_name": "PreToolUse",
+    "mcp_server": {},
+    "permission_mode": "auto",
+    "prompt_id": "00000000-0000-4000-8000-000000000002",
+    "scratchpad_dir": "/tmp/fixture-scratchpad",
+    "session_id": "${SESSION_ID}",
+    "tool_input": {
+      "message_id": "00000000-0000-4000-8000-000000000043",
+      "text": "Changed the heading.\nVisual proof: ${CWD}/shot.png — the home page"
+    },
+    "tool_name": "mcp__jam__jam_reply_to_message",
+    "tool_use_id": "toolu_r1",
+    "transcript_path": "${TRANSCRIPT}"
+  },
+  "after": {
+    "commands": [
+      "test \"$(ls \"${XDG_STATE_HOME}/visual-proof/sessions/${SESSION_ID}/candidates\" | wc -l | tr -d ' ')\" = 1",
+      "! grep -q '\"type\":\"settle\"' \"${XDG_STATE_HOME}/visual-proof/sessions/${SESSION_ID}/edits.jsonl\""
+    ]
+  }
+}

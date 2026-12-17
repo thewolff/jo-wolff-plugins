@@ -1,5 +1,23 @@
 {
-  "$comment": "Every hook event hooks/hooks.json registers, with the outcomes its handler can return (deny, allow, ask, systemMessage, silent). Each event × outcome needs one evals/<name>.scenario.json; `ledger gate check` fails naming the gap. A handler that does nothing yet declares silent only. `manual` lists what no scenario can prove and how a person checks it.",
-  "events": {"PostToolUse":["silent"],"PreToolUse":["silent"],"Stop":["silent"]},
-  "manual": []
+  "$comment": "Every hook event hooks/hooks.json registers and the outcomes its handler returns. A Stop `decision: \"block\"` and a PreToolUse deny count as deny. Each event × outcome is proved by one *.scenario.json.",
+  "events": {
+    "PostToolUse": [
+      "systemMessage",
+      "silent"
+    ],
+    "PreToolUse": [
+      "deny",
+      "systemMessage",
+      "silent"
+    ],
+    "Stop": [
+      "deny",
+      "systemMessage",
+      "silent"
+    ]
+  },
+  "manual": [
+    "The Band reply gate in a real Band room, with the plugin installed: a reply after a visible edit with no capture is denied once; the agent captures the page and replies again with a `Visual proof:` line, and that reply posts and settles the edits once its result comes back. This also settles what no fixture shows: whether a Band session loads plugin hooks, and whether its PreToolUse payload has the key set the scenarios use (it is derived, not captured). Not yet checked: it needs the plugin installed.",
+    "A Codex session whose child agent edits a visible file: whether the child's PostToolUse carries the parent's session_id (checked by hand in the 0.1.0 Codex live run, see CHANGELOG.md)."
+  ]
 }

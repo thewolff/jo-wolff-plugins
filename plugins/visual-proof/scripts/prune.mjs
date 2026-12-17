@@ -8,7 +8,7 @@
 // trimmed (an unsettled edit in it is owed proof, whatever the file's size). A whole session
 // folder, ${XDG_STATE_HOME:-~/.local/state}/visual-proof/sessions/<key>/, is removed only when the
 // newest file in it is older than --days. errors.log alone rotates, to errors.log.1 past 256 KiB,
-// and that .1 ages out like a session.
+// as the template rotates a log (symlinks skipped), and that .1 ages out after --days.
 //
 // A session can resume while it is being pruned, so removal has no check-then-delete gap:
 //   1. the idle folder is renamed to sessions/.pruning/<key>.<random> in one step; from then on no
@@ -34,12 +34,14 @@
 // duringMerge) let the tests force each interleaving; nothing else passes them.
 
 import { randomBytes } from "node:crypto";
-import { closeSync, existsSync, fchmodSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
+import { closeSync, existsSync, fchmodSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const MAX_LOG_BYTES = 256 * 1024;
+/** Top-level logs that rotate. A session's edits.jsonl is never one of them. */
+export const ROTATED = /\.log$/;
 const PRUNING = ".pruning";
 const DAY_MS = 24 * 3_600_000;
 
@@ -221,37 +223,62 @@ export function prune(dir, { days = 30, now = Date.now(), dryRun = false, maxByt
     /* no .pruning */
   }
 
-  // errors.log rotates; its .1 ages out.
-  const log = join(dir, "errors.log");
-  const old = `${log}.1`;
+  // The top level, the template's way (errors.log and its rotation; never a session folder):
+  // regular files only, a `.log` past maxBytes renamed to `<name>.1`, any other file older than
+  // --days removed, errors.log kept at any age. A `.1` the age walk removes (or would, on a dry run)
+  // is not counted again as replaced by a rotation, so a dry run's totals equal the real run's.
+  const planned = new Set();
+  const logs = [];
+  let top = [];
   try {
-    const st = lstatSync(old);
-    if (st.isFile() && st.mtimeMs < cutoff) {
-      if (!dryRun) rmSync(old, { force: true });
-      out.removed++;
-      out.bytes += st.size;
-    }
+    top = readdirSync(dir, { withFileTypes: true });
   } catch {
-    /* no .1 */
+    /* no state directory */
   }
-  try {
-    const st = lstatSync(log);
-    if (st.isFile()) {
-      out.kept++;
-      if (st.size > maxBytes) {
-        let replaced = 0;
-        try {
-          if (existsSync(old)) replaced = statSync(old).size;
-        } catch {
-          /* gone */
-        }
-        if (!dryRun) renameSync(log, old);
-        out.rotated.push(log);
-        if (replaced) (out.removed += 1), (out.bytes += replaced);
-      }
+  for (const e of top) {
+    if (e.isDirectory()) continue;
+    const p = join(dir, e.name);
+    let st;
+    try {
+      st = lstatSync(p);
+    } catch {
+      continue;
     }
-  } catch (err) {
-    if (err?.code !== "ENOENT") warn(`prune: could not rotate ${log}: ${err.message}`);
+    if (!st.isFile()) continue;
+    if (e.name === "errors.log" || st.mtimeMs >= cutoff) {
+      out.kept++;
+      if (ROTATED.test(e.name) && st.size > maxBytes) logs.push({ path: p });
+      continue;
+    }
+    try {
+      if (!dryRun) rmSync(p, { force: true });
+      out.removed++;
+      planned.add(p);
+      out.bytes += st.size;
+    } catch (err) {
+      out.kept++;
+      warn(`prune: could not remove ${p}: ${err.message}`);
+    }
+  }
+  for (const log of logs) {
+    const old = `${log.path}.1`;
+    let replaced = 0;
+    try {
+      const prev = lstatSync(old);
+      if (prev.isFile() && !planned.has(old)) replaced = prev.size;
+    } catch {
+      /* no earlier rotation */
+    }
+    try {
+      if (!dryRun) renameSync(log.path, old);
+      out.rotated.push(log.path);
+      if (replaced) {
+        out.removed++;
+        out.bytes += replaced;
+      }
+    } catch (err) {
+      warn(`prune: could not rotate ${log.path}: ${err.message}`);
+    }
   }
   return out;
 }
