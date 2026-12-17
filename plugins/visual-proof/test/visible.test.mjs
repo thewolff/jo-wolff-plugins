@@ -145,6 +145,15 @@ test("Bash: a cd in one part of a pipeline does not reach what follows", () => {
   assert.deepEqual(visibleEdits(bash("cd sub || exit 1; echo x | tee k.css"), noFile), [`${CWD}/sub/k.css`]);
 });
 
+test("Bash: cd takes its options; a background cd does not reach what follows", () => {
+  assert.deepEqual(visibleEdits(bash("cd -- web && echo x > index.html"), noFile), [`${CWD}/web/index.html`]);
+  assert.deepEqual(visibleEdits(bash("cd -P web && echo x > index.html"), noFile), [`${CWD}/web/index.html`]);
+  assert.deepEqual(visibleEdits(bash("cd tests & wait; echo x > index.html"), noFile), [`${CWD}/index.html`]);
+  assert.deepEqual(visibleEdits(bash("cd sub; cd tests && ls & echo x > index.html"), noFile), [`${CWD}/sub/index.html`]);
+  assert.deepEqual(visibleEdits(bash("(cd a; cd b & echo x > i.css); echo x > k.css"), noFile), [`${CWD}/a/i.css`, `${CWD}/k.css`]);
+  assert.deepEqual(visibleEdits(bash("cd sub && npm run build 2>&1 | tail -3; echo x > k.css"), noFile), [`${CWD}/sub/k.css`]);
+});
+
 test("Bash: quoted options count as options", () => {
   for (const c of [`sed "-i" "s/a/b/" a.css`, `sed '--in-place' 's/a/b/' a.css`, `sed "-i" "" "-e" "s/a/b/" a.css`, `perl "-pi" "-e" "s/a/b/" a.css`, `if true; then sed -i '' 's/a/b/' a.css; fi`]) {
     assert.deepEqual(visibleEdits(bash(c), noFile), [`${CWD}/a.css`], c);
