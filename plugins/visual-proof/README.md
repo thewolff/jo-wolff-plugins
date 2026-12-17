@@ -26,7 +26,7 @@ omp plugin marketplace add thewolff/jo-wolff-plugins
 omp plugin install visual-proof@jo-wolff-plugins
 ```
 
-OMP does not run `hooks/hooks.json`: on OMP only the skill loads. OMP is not covered in 0.1.0.
+OMP does not run `hooks/hooks.json`: on OMP only the skill loads. OMP is not covered yet.
 
 ## What it does
 
@@ -100,7 +100,7 @@ file is 30 days old and never trims a live log; `errors.log` alone rotates.
   checked.
 - A Stop that reads a session idle for 30 days at the moment the prune moves it aside is quiet
   once; the edit is owed again at the next Stop.
-- OMP is not covered in 0.1.0.
+- OMP is not covered yet.
 
 ## How it fails
 
@@ -111,6 +111,11 @@ An edit that cannot be recorded is not checked; a block that cannot be recorded 
 [HOW-IT-FAILS.md](HOW-IT-FAILS.md). `test/hook-contract.test.mjs` proves the five fault inputs;
 `evals/manifest.json` declares what each hook can answer and the `evals/*.scenario.json` files
 prove each one; `e2e/live-run.sh` runs every scenario for the nightly canary.
+
+## Changes in 0.1.1
+
+The skill's capture steps for a local HTML file and for Playwright's browser tool now work as
+written: Chrome from the command line for a local file, and Playwright's own folder for its files.
 
 ## Changes in 0.1.0
 
