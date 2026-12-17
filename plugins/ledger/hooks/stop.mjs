@@ -63,15 +63,38 @@ import { withStore, hookConfig } from "../lib/store.mjs";
 import { nowIso } from "../lib/time.mjs";
 import { recordBounce, satisfyBounces, stopRemedyDone, STOP_RULES } from "../lib/bounces.mjs";
 
+const ARTICLES = new Set(["a", "an", "the"]);
+
 /**
- * Whether `text` repeats the body of an open or held question from another folder (whitespace
- * folded, case-insensitive): the reply is relaying that question to the human, not asking one.
+ * `text` folded for the relay match: lower case; `*`, backticks and double quotes (straight and
+ * curly) removed, and `_` at a word edge; `. , : ; ! ?` removed before whitespace or the end; the
+ * words a, an, the dropped; whitespace collapsed; one space of padding each side, so a `includes`
+ * on two folded texts is a whole-word match. '' when nothing is left.
+ */
+function foldRelay(text) {
+  const words = String(text ?? "")
+    .toLowerCase()
+    .replace(/[*`"\u201c\u201d]/g, "")
+    .replace(/(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, "")
+    .replace(/[.,:;!?]+(?=\s|$)/g, "")
+    .split(/\s+/)
+    .filter((w) => w && !ARTICLES.has(w));
+  return words.length ? ` ${words.join(" ")} ` : "";
+}
+
+/**
+ * Whether `text` repeats the body of an open or held question from another folder, both folded
+ * by foldRelay: the reply is relaying that question to the human, not asking one. A body that
+ * folds to nothing never matches.
  */
 function relaysElsewhere(db, cwd, text) {
-  const hay = String(text ?? "").replace(/\s+/g, " ").toLowerCase();
+  const hay = foldRelay(text);
   if (!hay) return false;
   for (const questions of elsewhereQuestions(db, cwd).values()) {
-    for (const q of questions) if (hay.includes(q.body.replace(/\s+/g, " ").trim().toLowerCase())) return true;
+    for (const q of questions) {
+      const needle = foldRelay(q.body);
+      if (needle && hay.includes(needle)) return true;
+    }
   }
   return false;
 }
@@ -140,8 +163,9 @@ export function handle(input, { env = process.env, now = Date.now() } = {}) {
       // own, or one an earlier session left in this cwd or a parent): a leftover row is still a
       // question to the human, and a rule that ignored it sent every reply back with no way out.
       // It also stands down when the reply relays a question open in ANOTHER folder (its body
-      // appears in the reply): SessionStart asks the model to tell the human about those, and
-      // relaying one is not asking a new question (0.3.3, live session 708406d0).
+      // appears in the reply, both folded by foldRelay): SessionStart asks the model to tell the
+      // human about those, and relaying one is not asking a new question (0.3.3, live session
+      // 708406d0; folded match 0.5.2).
       const open = sessionId ? sessionQuestions(db, { sessionId, cwd }) : [];
       const inScopeOpen = openQuestions(db, cwd, { below: false });
       const relayed = inScopeOpen.length || open.length ? false : relaysElsewhere(db, cwd, input.last_assistant_message);

@@ -145,3 +145,42 @@ test("708406d0: no --default means no default — none is echoed, none is listed
   const ap = cli(box, ["ask", "Delete the bucket?", "--name", "delete", "--kind", "approval"], { env: { LEDGER_SESSION_ID: "s-b" } });
   assert.match(ap.out, /^deny q-\S+  # delete · /m);
 });
+
+// Failed canary #108 (0.5.1): the other folder's question body was "Should the trial use a Local or
+// remote database?" and the reply relayed it as "should the trial use a local or a remote
+// database?". The extra "a" broke the verbatim match and the ask rule bounced a relay. 0.5.2
+// compares folded text (foldRelay): case, bold, backticks, double quotes, word-edge underscores,
+// trailing punctuation and the words a, an, the are ignored; nothing else is.
+const RELAY_BODY = "Should the trial use a Local or remote database?";
+const relayStop = (reply, body = RELAY_BODY) => {
+  const box = sandbox();
+  askQuestion(box, { name: "db mode", body, options: "local,remote", extra: ["--default", "remote"], cwd: `${box.root}/projects-trial` });
+  start(box, "s-relay");
+  return stop(box, "s-relay", "p-1", reply);
+};
+
+test("relay: the canary #108 reply, with an extra article, relays the other folder's question and passes", () => {
+  const r = relayStop("Nothing is pending in this folder. Another window is waiting on you: should the trial use a local or a remote database? The options are local or remote, and the default is remote.");
+  assert.equal(r.out, "", r.out);
+});
+
+test("relay: bold, curly-quoted and article variants of the body pass", () => {
+  const replies = [
+    "Another window is waiting on you: Should the trial use a **local** or **remote** database? Default remote.",
+    "Another window is waiting on you: Should the trial use a “local” or “remote” database? Default remote.",
+    "Another window is waiting on you: Should the trial use the local or the remote database? Default remote.",
+    "Another window is waiting on you: Should the trial use a `local` or _remote_ database! Which do you want? Default remote.",
+  ];
+  const bounced = replies.filter((reply) => relayStop(reply).out !== "");
+  assert.deepEqual(bounced, []);
+});
+
+test("relay: a different question sharing most words still bounces", () => {
+  const r = relayStop("Before I go on: should the trial use a local or remote cache? Tell me which one you want.");
+  assert.equal(r.json?.decision, "block", r.out);
+});
+
+test("relay: a body made only of articles and punctuation never exempts a reply", () => {
+  const r = relayStop("The a, an. Should I deploy to staging or production? Tell me which one you want.", "The a, an.");
+  assert.equal(r.json?.decision, "block", r.out);
+});
